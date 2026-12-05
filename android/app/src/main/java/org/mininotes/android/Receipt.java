@@ -376,6 +376,12 @@ final class Receipt {
      * note even shared with it) but the backups pushed to it, sealed, which it keeps and cannot open.
      */
     static final int KEEPS_BACKUPS=44;
+    /**
+     * "This build reads a change inside a line" (decision 356; see {@link Delta.Piece}). Said to every paired device, as
+     * {@link #CHANGES} is; a change behind {@link Delta#INSIDE_MARK} is never sealed for a device that has not said it, which
+     * goes on getting changes of whole lines. A build from before reads this number as nothing.
+     */
+    static final int CHANGES_INSIDE=45;
 
     private Receipt(){}
 

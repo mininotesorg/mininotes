@@ -18,6 +18,10 @@ final class DesktopHistory {
             JDialog[] box={null};
             JPanel body=DesktopUi.column();
             if(got.isEmpty())DesktopUi.add(body,DesktopUi.note("Nothing here yet.",400,DesktopUi.QUIET,DesktopUi.BODY.deriveFont(13f)));
+            // How long what went from here waited, most and longest, above the cards (decision 355); nothing until it can be said.
+            java.util.List<History.Line> all=new java.util.ArrayList<>();for(NoteStore.HistoryShown one:got)all.add(one.line());
+            String waits=History.summary(all);
+            if(!waits.isEmpty()){DesktopUi.add(body,DesktopUi.note(waits,400,DesktopUi.QUIET,DesktopUi.BODY.deriveFont(13f)));DesktopUi.gap(body,12);}
             long now=System.currentTimeMillis();java.time.ZoneId zone=java.time.ZoneId.systemDefault();
             String day=null;JPanel lines=null;
             // Which relays are the owner's, so a line says "your relay" or "a public relay" (decision 322).
@@ -31,7 +35,8 @@ final class DesktopHistory {
                 }
                 Runnable go=line.kind()==History.Kind.BACK?null:()->{box[0].dispose();
                     pad.openThing(new NoteStore.Branch(line.kind().file()?NoteStore.Branch.Kind.FILE:NoteStore.Branch.Kind.PAGE,line.thing(),"",one.title(),"",0,0,false));};
-                DesktopUi.add(lines,row(History.said(line.kind(),one.title(),one.who(),line.road(),own),History.time(line.at(),zone),go));
+                // Its time, and how long it waited where that says anything (decision 355).
+                DesktopUi.add(lines,row(History.said(line.kind(),one.title(),one.who(),line.road(),own),History.beside(line,zone),go));
             }
             if(lines!=null)DesktopUi.add(body,DesktopUi.card(day,lines));
             box[0]=DesktopUi.sheet(pad.frame,"History",DesktopUi.scrolling(body),null,true);

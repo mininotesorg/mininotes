@@ -113,6 +113,9 @@ final class AssistantBox {
             return true;
         });
         fitAboveKeyboard(whole);
+        // Over the whole screen from the start, the symbol bringing it down to a box (the owner, 2026-11-16: "we need the agent
+        // to be shown full screen first").
+        fullScreen();
         remember();
     }
 

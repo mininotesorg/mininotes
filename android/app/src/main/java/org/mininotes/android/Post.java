@@ -324,6 +324,9 @@ final class Post {
         // Never a note to a backup server (decision 330), whatever a list still says.
         if(!owed.isEmpty()){List<Outbox.Wait> kept=new ArrayList<>();for(Outbox.Wait wait:owed)if(!store.keepsBackups(wait.address))kept.add(wait);owed=kept;}
         if(owed.isEmpty())return new Done(0,0,"");
+        // Since when each has waited for them, noted before anything can stop it going (no network, nobody paired): History says
+        // how long it waited once they answer (decision 355). Not for Sync, which sends again what they may well have.
+        if(!whole)store.owedSince(owed,System.currentTimeMillis());
         // Named in whatever is said about what did not go: the thing that was asked to go, not each note in it.
         String thing=store.thingName(kind,id);
         List<Unsent.Problem> problems=new ArrayList<>();
@@ -394,8 +397,9 @@ final class Post {
                 PublicKey theirs=Keys.publicKey(them.agreement);
                 Parcel.Sent going=parcelFor(store,them,note,above,trees,true);
                 // Only what changed, to a build that reads it and against a text both are known to hold exactly (decision
-                // 320); the whole note to everybody else, the first time, on Sync, and where a change would not fit.
-                Parcel.Sent change=changeFor(store,them.address,note,going,readsChanges(where,them),whole);
+                // 320); the whole note to everybody else, the first time, on Sync, and where a change would not fit. Only the
+                // piece of a long line that changed, to a build that has said it reads that too (decision 356).
+                Parcel.Sent change=changeFor(store,them.address,note,going,readsChanges(where,them),readsChangesInside(where,them),whole);
                 byte[] text=null;
                 if(change!=null)try{text=Parcel.wrap(change,Envelope.MAX_TEXT);}catch(java.io.IOException doesNotFit){change=null;}
                 if(text==null)text=Parcel.wrap(going,Envelope.MAX_TEXT);
@@ -514,10 +518,18 @@ final class Post {
      * @param whole the whole note was asked for: Sync, or a device that could not rebuild a change
      */
     static Parcel.Sent changeFor(NoteStore store,String address,NoteStore.Note note,Parcel.Sent going,boolean reads,boolean whole) {
+        return changeFor(store,address,note,going,reads,false,whole);
+    }
+
+    /**
+     * The same, and where {@code inside} (the device has said {@link Receipt#CHANGES_INSIDE}) a long line changed goes as the
+     * piece of it that changed, where that is smaller (decision 356).
+     */
+    static Parcel.Sent changeFor(NoteStore store,String address,NoteStore.Note note,Parcel.Sent going,boolean reads,boolean inside,boolean whole) {
         if(!reads||whole)return null;
         long agreed=store.agreedAt(note.id,address);
         String base=agreed>0?store.keptAt(note.id,agreed,address):null;
-        Delta change=Delta.going(true,false,agreed,base,PrivateCode.scrub(going.body==null?"":going.body));
+        Delta change=Delta.going(true,inside,false,agreed,base,PrivateCode.scrub(going.body==null?"":going.body));
         return change==null?null:Parcel.asChange(going,change);
     }
 
@@ -1550,6 +1562,8 @@ final class Post {
             tellNotHere(where,store,keys);
             // And that it reads only what changed in a note, the same way (decision 320).
             tellChanges(where,store,keys);
+            // And that it reads a change inside a line, the same way (decision 356).
+            tellChangesInside(where,store,keys);
             // Messages (decision 145) were withdrawn the next day (decision 147): no longer said to anybody, so no build starts
             // sending one; one that comes from a 0.3.036 build is still kept and answered, so it is never read as a note.
             // That it reads groups, to the owner's own devices; what groups give, given, where anything they depend on
@@ -4469,6 +4483,58 @@ final class Post {
         } catch(Exception notNow){/* tried again a minute on */}
     }
 
+    // ---- a change inside a line, to everybody paired (decision 356) ------------------------------------------------------------
+
+    private static final java.util.Map<String,long[]> TOLD_CHANGES_INSIDE=new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** A device whose build has said it reads a change inside a line ({@link Receipt#CHANGES_INSIDE}), kept. Whether it is the first time. */
+    static boolean changesInsideHeard(Context where,String fingerprint) {
+        if(where==null||fingerprint==null||fingerprint.isEmpty())return false;
+        android.content.SharedPreferences kept=where.getSharedPreferences("post",Context.MODE_PRIVATE);
+        java.util.Set<String> all=new java.util.HashSet<>(kept.getStringSet("changesInside",new java.util.HashSet<String>()));
+        if(!all.add(fingerprint))return false;
+        kept.edit().putStringSet("changesInside",all).apply();
+        return true;
+    }
+
+    /**
+     * Whether a device's build has said it reads a change inside a line: only then is a change behind {@link Delta#INSIDE_MARK}
+     * sealed for it (see {@link #changeFor}). Nobody, where nothing is known: a build from before gets changes of whole lines.
+     */
+    static boolean readsChangesInside(Context where,NoteStore.Contact them) {
+        if(where==null||them==null)return false;
+        String who=fingerprint(them);
+        return !who.isEmpty()&&where.getSharedPreferences("post",Context.MODE_PRIVATE).getStringSet("changesInside",new java.util.HashSet<String>()).contains(who);
+    }
+
+    /** Said to every paired device, again every while until it says it back, a minute on where it could not be handed. */
+    private static void tellChangesInside(Context where,NoteStore store,Keys keys) {
+        long now=System.currentTimeMillis();
+        for(NoteStore.Contact them:store.addresses()) {
+            String who=fingerprint(them);
+            if(who.isEmpty()||!them.paired()||!sendsTo(store,them))continue;
+            long[] told=told(where,TOLD_CHANGES_INSIDE,"changesInside",who);
+            if(told!=null&&(told[1]==1&&readsChangesInside(where,them)||now>=told[0]&&now-told[0]<(told[1]==1?tellAgain("changesInside",who):60_000L)))continue;
+            if(resting(who))continue;
+            if(told!=null&&told[1]==1)retold("changesInside",who);
+            tellChangesInside(where,store,keys,them);
+        }
+    }
+
+    private static void tellChangesInside(Context where,NoteStore store,Keys keys,NoteStore.Contact them) {
+        String who=fingerprint(them);
+        if(who.isEmpty()||!Node.running())return;
+        long[] told={System.currentTimeMillis(),0};
+        TOLD_CHANGES_INSIDE.put(who,told);
+        try {
+            MaximaNode node=Node.node(where);
+            if(node==null)return;
+            byte[] sealed=Envelope.seal(new byte[16],0,System.currentTimeMillis(),Receipt.wrap(Receipt.CHANGES_INSIDE),keys.signing(),Keys.publicKey(them.agreement));
+            if(handSaying(where,store,keys,node,them,sealed)){told[1]=1;said(where,"changesInside",who,"1");}
+            android.util.Log.i("Mininotes/Post","said this build reads a change inside a line"+(told[1]==1?"":": not taken"));
+        } catch(Exception notNow){/* tried again a minute on */}
+    }
+
     // ---- who a device belongs to, to everybody paired (decision 163) ----------------------------------------------------------
 
     private static final java.util.Map<String,long[]> TOLD_ABOUT=new java.util.concurrent.ConcurrentHashMap<>();
@@ -5649,6 +5715,18 @@ final class Post {
                 android.util.Log.i("Mininotes/Post","heard their build reads only what changed"+(first?"":", as it said before")+(back?"; said it back":""));
                 return new Landed(null,null);
             }
+            if(about==Receipt.CHANGES_INSIDE) {
+                // A build that reads a change inside a line, and says so (decision 356): said back. Nothing waits for it: its next
+                // change goes with the pieces of long lines where that is smaller.
+                String who=fingerprint(from);
+                boolean first=changesInsideHeard(where,who);
+                long[] told=TOLD_CHANGES_INSIDE.get(who);
+                boolean back=Drop.sayBack(told==null?0:told[0],System.currentTimeMillis());
+                final NoteStore.Contact them=from;
+                if(back)ANSWERS.execute(()->tellChangesInside(where,store,keys,them));
+                android.util.Log.i("Mininotes/Post","heard their build reads a change inside a line"+(first?"":", as it said before")+(back?"; said it back":""));
+                return new Landed(null,null);
+            }
             if(about==Receipt.ABOUT_ME) {
                 // A build that reads who a device belongs to, and says so: said back, and told the first time (decision 163).
                 String who=fingerprint(from);
@@ -5800,7 +5878,9 @@ final class Post {
                     String note=store.noteOfFile(id);
                     boolean kept=store.fileReached(id,from.address);
                     // In History only for a file added here: every holder tells every other that it has one (decision 305).
-                    if(kept){NoteStore.Held mine=store.file(id);if(mine!=null&&mine.origin.isEmpty())store.happened(History.Kind.FILE_REACHED,id,from.address,System.currentTimeMillis(),Routes.roadTo(from.contact));}
+                    // With how long it waited since its list first went to them (decision 355), the wait let go whatever the line.
+                    if(kept){long now=System.currentTimeMillis(),waited=store.waited(from.address,id,0,now);
+                        NoteStore.Held mine=store.file(id);if(mine!=null&&mine.origin.isEmpty())store.happened(History.Kind.FILE_REACHED,id,from.address,now,Routes.roadTo(from.contact),waited);}
                     android.util.Log.i("Mininotes/Post","they have a file"+(kept?"":" - which is not known here, so it changes nothing"));
                     if(note==null)return new Landed(null,null);
                     moved(note);
@@ -5829,7 +5909,9 @@ final class Post {
             if(about!=0) {
                 boolean believed=store.acknowledged(from.address,id,opened.revision,about==Receipt.TOOK);
                 // Their own answer, never a relay's: a line in History (decision 305), with the road the note went (322).
-                if(believed)store.happened(History.Kind.NOTE_REACHED,id,from.address,System.currentTimeMillis(),Routes.roadTo(from.contact));
+                // And how long it waited, from the first round that found it owed to them to this answer (decision 355).
+                if(believed){long now=System.currentTimeMillis();
+                    store.happened(History.Kind.NOTE_REACHED,id,from.address,now,Routes.roadTo(from.contact),store.waited(from.address,id,opened.revision,now));}
                 // Not a note: a collection that went on its own, which the envelope names by the bytes Things gives it.
                 if(!believed&&store.get(id)==null)
                     believed=store.collectionAcknowledged(from.address,opened.page,opened.revision,about==Receipt.TOOK);
@@ -5998,8 +6080,13 @@ final class Post {
             // And that it waits here to be accepted, so their tick does not say "everybody has it" yet (see Asking).
             if(waits!=null&&parcel.answer)sayWaits(where,store,keys,from,opened.page,opened.revision,NoteStore.Branch.Kind.PAGE,id);
             // Something somebody wrote, taken in here: a line in History (decision 305). One waiting to be accepted is not, yet.
-            if(waits==null&&!same&&(said.what==Arriving.What.NEW||said.what==Arriving.What.NEWER||said.what==Arriving.What.MERGED))
-                store.happened(History.Kind.NOTE_CAME,id,from.address,System.currentTimeMillis());
+            if(waits==null&&!same&&(said.what==Arriving.What.NEW||said.what==Arriving.What.NEWER||said.what==Arriving.What.MERGED)) {
+                // With how long it was on its way (decision 355): from when the sender sealed this copy, by its clock, to now. A
+                // copy sealed again at each try says the last try's wait, never more than it was; the sender's own "reached"
+                // line has the whole of it. A clock ahead of this one says nothing.
+                long now=System.currentTimeMillis();
+                store.happened(History.Kind.NOTE_CAME,id,from.address,now,"",opened.moment>0?Math.max(0,now-opened.moment):-1);
+            }
             if(waits!=null)return stamped(Landed.waiting(said.what==Arriving.What.NEW?waitingSaid(store,from,waits):null,(String)waits[1]).by(from.name,0),stamped);
             // Nothing in it changed. The marks and the box are asked again, because who may do what can have.
             if(same&&said.what!=Arriving.What.MERGED)return stamped(Landed.people(id),stamped);

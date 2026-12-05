@@ -164,6 +164,18 @@ final class Pairing {
         return new Said(name.isEmpty()?"Their device":name,address,agreement,signing,offer,level,scopeIn(scope),target);
     }
 
+    /**
+     * What to do about a line {@link #read} refused, in English for the screen to translate: the next step first, then why
+     * (decision 354, the owner 2026-11-17: every failed pairing says what to do next). The refusals themselves stay as they
+     * are, for logs; anything else that went wrong reading a line's keys is a line that arrived damaged.
+     */
+    static String nextStep(Exception refused) {
+        String why=refused==null?null:refused.getMessage();
+        if("That is not a Mininotes pairing line".equals(why)||"Nothing was pasted".equals(why))
+            return "Scan the code shown in People and devices on the other device: this one is not a Mininotes code. Nothing was kept.";
+        return "Scan the code shown in People and devices on the other device, or copy its whole link again: this one is damaged or cut short. Nothing was kept.";
+    }
+
     /** What follows a scope when an offer is more than Can write: the level's number. */
     static final String ADMIN_AFTER=":";
 

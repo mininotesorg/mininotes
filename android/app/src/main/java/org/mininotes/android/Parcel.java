@@ -410,8 +410,9 @@ final class Parcel {
                 if(sent.looks()){out.writeInt(LOOK_MARK);out.writeInt(sent.colour);out.writeInt(sent.tone);out.writeLong(sent.colourDecided);out.writeLong(sent.toneDecided);}
                 writeHeres(out,sent.members,many);
                 // Only what changed (decision 320): in the parcel itself, never cut for room as stamps are, since without it
-                // there is no text.
-                if(sent.change!=null){out.writeInt(Delta.MARK);sent.change.write(out);}
+                // there is no text. Behind its own mark where it holds a piece of a line (decision 356), only ever made for a
+                // device that has said it reads one.
+                if(sent.change!=null){out.writeInt(sent.change.mark());sent.change.write(out);}
             }
         }
         out.flush();
@@ -679,11 +680,11 @@ final class Parcel {
                 } else if(mark==TABS_MARK) {
                     // Which tab each file is under (decision 299): see readTabs.
                     if(!readTabs(in,into.files))return;
-                } else if(mark==Delta.MARK) {
-                    // Only what changed (decision 320). Said and not read whole leaves the change null: refused, and the whole
-                    // note asked for, never the body taken.
+                } else if(mark==Delta.MARK||mark==Delta.INSIDE_MARK) {
+                    // Only what changed (decision 320), its stretches pieces of lines behind INSIDE_MARK (decision 356). Said and
+                    // not read whole leaves the change null: refused, and the whole note asked for, never the body taken.
                     into.changeSaid=true;
-                    into.change=Delta.read(in);
+                    into.change=Delta.read(in,mark==Delta.INSIDE_MARK);
                     if(into.change==null)return;
                 } else return;
             }

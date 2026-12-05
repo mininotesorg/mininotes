@@ -83,6 +83,29 @@ public class PrivateSpaceTest {
         assertNull(back.thing(first.id));assertNull(back.bytesOf(kept.id));
     }
 
+    @Test public void aNotesTitleIsItsOwnAndItsWordsStayWhole() throws Exception {
+        // decision 372: a private note's title is set as a normal note's is, and typing in its page leaves it alone.
+        File f=folder.newFile();f.delete();
+        Slots s=slots(f);
+        s.make("phrase".toCharArray(),PrivateSpace.empty());
+        PrivateSpace p=PrivateSpace.of(s.open("phrase".toCharArray()));
+        PrivateSpace.Thing note=p.newNote("",1);
+        p.text(note.id,"","Bank\nthe number is 12",2);
+        assertEquals("with no title it goes by its first line","Bank",p.thing(note.id).name());
+        p.rename(note.id,"  Numbers ");
+        assertEquals("Numbers",p.thing(note.id).name());
+        // The page typed in again, as the phone writes it: the words change, the title is the one it has.
+        p.text(note.id,p.thing(note.id).title,"Bank\nthe number is 34",3);
+        assertEquals("Numbers",p.thing(note.id).title);assertEquals("Bank\nthe number is 34",p.thing(note.id).body);
+        p.write();drain(s);s.close();
+        PrivateSpace back=PrivateSpace.of(slots(f).open("phrase".toCharArray()));
+        assertEquals("Numbers",back.thing(note.id).name());
+        assertEquals("Bank\nthe number is 34",back.thing(note.id).body);
+        // Emptied, it goes by its first line again.
+        back.rename(note.id,"");
+        assertEquals("Bank",back.thing(note.id).name());
+    }
+
     @Test public void aHelpWhenOpenedSettingComesBackWholeAndLivesOnlyInTheVault() throws Exception {
         // decision 113: for a private thing the alarm, its recipients and its words live inside the vault, with no trace
         // outside it, and come back whole when it is opened again.

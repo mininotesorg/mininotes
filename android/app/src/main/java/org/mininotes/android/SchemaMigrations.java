@@ -12,7 +12,7 @@ import java.util.List;
  * types, so the version rules are unit tested without a device.
  */
 final class SchemaMigrations {
-    static final int VERSION=63;
+    static final int VERSION=66;
 
     /** Every pad starts with one collection holding one book, so writing never begins with a decision. */
     static final String FIRST_COLLECTION="collection-first", FIRST_BOOK="book-first";
@@ -925,6 +925,33 @@ final class SchemaMigrations {
         stamped("files_moved","files","UPDATE OF note","NEW.note<>OLD.note"),
         stamped("files_to_temp","files","UPDATE OF until","NEW.until>0 AND OLD.until=0"),
     };
+    /**
+     * How each tab of a note is read on this device, its writing lines and its text size (the owner, 2026-11-16; decision 349;
+     * see {@link TabLooks}): by the note and the tab's name, as a file's tab is kept, empty for a first tab with no name of its
+     * own. NULL in either is that tab following the note's own ({@code notes.lines}, {@code notes.rung}), which is what every
+     * tab already does, so the table starts empty and nothing already there changes. A rung of -1 is the device's size.
+     */
+    private static final String[] TAB_LOOKS={
+        "CREATE TABLE IF NOT EXISTS tab_looks(note TEXT NOT NULL, tab TEXT NOT NULL, lines INTEGER, rung INTEGER, PRIMARY KEY(note,tab))",
+    };
+    /**
+     * How long what went or came waited, for History (decision 355; see {@link History.Line}): -1, not known, on every line
+     * kept before, so they say what they said. And since when something of a note or a file has waited for an address's
+     * answer, which nothing kept says: {@code handed}'s time moves on with each try and {@code sent}'s is the answer's. Starts
+     * empty; a row goes when the answer comes (NoteStore.waited).
+     */
+    /**
+     * Each tab's line numbers, shown in the margin or not (the owner, 2026-12-01, of a message from a person using Mininotes: "is it
+     * possible to get sequence number automatically?"; see {@link TabLooks} and {@link Numbering}). NULL, as on every row kept
+     * before, is no numbers: nothing already there changes.
+     */
+    private static final String[] TAB_NUMBERS={
+        "ALTER TABLE tab_looks ADD COLUMN numbers INTEGER",
+    };
+    private static final String[] WAITED={
+        "ALTER TABLE history ADD COLUMN waited INTEGER NOT NULL DEFAULT -1",
+        "CREATE TABLE IF NOT EXISTS waiting(address TEXT NOT NULL, thing TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, since INTEGER NOT NULL, PRIMARY KEY(address,thing))",
+    };
 
     /** STEPS[i] upgrades a database at version i+1 to version i+2. */
     private static final String[][] STEPS={
@@ -1051,6 +1078,12 @@ final class SchemaMigrations {
         // 61 -> 62: how what reached somebody went (decision 322).
         HISTORY_ROAD,
         ARRIVED,
+        // 63 -> 64: each tab's own writing lines and text size (decision 349).
+        TAB_LOOKS,
+        // 64 -> 65: how long what went or came waited (decision 355).
+        WAITED,
+        // 65 -> 66: each tab's line numbers in the margin.
+        TAB_NUMBERS,
     };
 
     /** The one collection and the one book a pad cannot be without, for a restore that carries neither. */
@@ -1121,6 +1154,9 @@ final class SchemaMigrations {
         Collections.addAll(statements,HISTORY);
         Collections.addAll(statements,HISTORY_ROAD);
         Collections.addAll(statements,ARRIVED);
+        Collections.addAll(statements,TAB_LOOKS);
+        Collections.addAll(statements,WAITED);
+        Collections.addAll(statements,TAB_NUMBERS);
         return statements;
     }
 

@@ -35,6 +35,9 @@ final class Several {
         }
     }
 
+    /** What Choose several… lists and Copy takes (decision 366): files and notes. A folder is not copied. */
+    static boolean copied(NoteStore.Branch.Kind kind){return kind==NoteStore.Branch.Kind.FILE||kind==NoteStore.Branch.Kind.PAGE;}
+
     /**
      * The files among what the place shows, in its order, each once; notes and folders left out. The one the menu was on is
      * always there, first where the place does not show it (a favourite in the dock, say), so it can be ticked.

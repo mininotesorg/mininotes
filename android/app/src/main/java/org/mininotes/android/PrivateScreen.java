@@ -416,7 +416,7 @@ final class PrivateScreen {
         PrivateSpace.Thing in=folder.isEmpty()?null:shown.thing(folder);
         if(in==null)folder="";
         if(note!=null&&shown.thing(note)==null)note=null;
-        heading.setText(inBin?Say.t("Bin"):note!=null?Say.t("Private"):in!=null?in.name():Say.t("Private"));
+        headed(in);
         plus.setVisibility(inBin?View.GONE:View.VISIBLE);
         if(inBin)middle(binView());
         else if(note!=null)middle(noteView());
@@ -459,6 +459,32 @@ final class PrivateScreen {
         return tile;
     }
 
+    /**
+     * The words at the top: the bin, the folder open, or, on a note, its title, which a tap changes as a tap on a note's
+     * title does anywhere else in the app (the owner, 2026-12-01: "a private note's title settable like a normal note's
+     * (today it takes the first line)"; decision 372). A note with no title says Title, quietly, where it would be.
+     */
+    private void headed(PrivateSpace.Thing in) {
+        final PrivateSpace.Thing open=note!=null&&!inBin?shown.thing(note):null;
+        boolean untitled=open!=null&&open.title.trim().isEmpty();
+        heading.setText(inBin?Say.t("Bin"):open!=null?(untitled?Say.t("Title"):open.title.trim()):in!=null?in.name():Say.t("Private"));
+        heading.setTextColor(untitled?a.MUTED:a.INK);
+        heading.setContentDescription(open!=null?"This note's title. Tap to change it.":null);
+        heading.setOnClickListener(open==null?null:v->titled(open));
+        heading.setClickable(open!=null);
+    }
+    /** A private note's title, typed in a box: kept as its title, its words left as they are. Emptied, the note goes by its first line again. */
+    private void titled(final PrivateSpace.Thing t) {
+        final EditText input=a.field("Title",120);input.setText(t.title);input.setSelection(input.getText().length());
+        input.setImeOptions(input.getImeOptions()|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        LinearLayout body=a.inside();body.addView(input);
+        secure(a.new Box().setTitle("Rename note").setView(body).setPositiveButton("Rename",(d,w)->{
+            if(shown==null||shown.thing(t.id)==null)return;
+            shown.rename(t.id,input.getText().toString());write();
+            // On the note itself only the heading changes: the page keeps its cursor.
+            if(t.id.equals(note)&&!inBin)headed(null);else draw();}).show());
+    }
+
     private View noteView() {
         final PrivateSpace.Thing t=shown.thing(note);
         LinearLayout view=a.column();
@@ -473,7 +499,8 @@ final class PrivateScreen {
         page.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         page.copiedPrivately=this::noteCopied;
         loading=true;
-        try{page.setText(t.title.isEmpty()?t.body:t.title+"\n"+t.body);}finally{loading=false;}
+        // Its words only: the title is its own, at the top (decision 372), no longer the page's first line.
+        try{page.setText(t.body);}finally{loading=false;}
         page.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
             @Override public void onTextChanged(CharSequence s,int start,int before,int count){}
@@ -486,8 +513,9 @@ final class PrivateScreen {
                 int[] erase=PrivateCode.erase(e);
                 if(erase!=null){e.delete(erase[0],erase[1]);if(shown.eraseHelp()>0)write();return;}
                 used();
-                // Known by its first line, as every note on the phone is: the words are kept whole, the title empty.
-                shown.text(note,"",e.toString(),System.currentTimeMillis());
+                // The words are kept whole, the title as it was set (decision 372); with none, it goes by its first line.
+                final PrivateSpace.Thing now=shown.thing(note);
+                shown.text(note,now==null?"":now.title,e.toString(),System.currentTimeMillis());
                 later.removeCallbacks(keep);later.postDelayed(keep,700);
             }
         });
@@ -732,6 +760,7 @@ final class PrivateScreen {
             menu.palette(t);
             menu.line();
             menu.heading("This note");
+            menu.row("Rename…",()->titled(t));
             menu.row("Versions…",()->versions(t));
             menu.row("Add a photo or file…",this::addFiles);
             menu.row("Move to…",()->moveTo(t));
@@ -751,6 +780,7 @@ final class PrivateScreen {
         menu.name(t.name());
         menu.row("Open",()->openThing(t));
         if(t.folder)menu.row("Rename…",()->named("Rename folder",t.title,name->{shown.rename(t.id,name);write();draw();}));
+        else menu.row("Rename…",()->titled(t));
         menu.palette(t);
         menu.row("Move to…",()->moveTo(t));
         menu.line();

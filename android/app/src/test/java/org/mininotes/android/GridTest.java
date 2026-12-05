@@ -178,6 +178,22 @@ public class GridTest {
         assertEquals(Grid.Files.HERE,Grid.filesOnto(null));
     }
 
+    @Test public void outOfTheBinAThingGoesInAnEmptyCellIntoAFolderOrAFileOntoANote() {
+        NoteStore.Branch.Kind note=NoteStore.Branch.Kind.PAGE,folder=NoteStore.Branch.Kind.COLLECTION,file=NoteStore.Branch.Kind.FILE;
+        for(NoteStore.Branch.Kind one:new NoteStore.Branch.Kind[]{note,folder,file}) {
+            assertEquals(Grid.LetGo.PLACE,Grid.outOfBin(one,null));
+            assertEquals(Grid.LetGo.INTO,Grid.outOfBin(one,folder));
+            // Not back onto the bin, nor from there to the archive or to Temp.
+            assertEquals(Grid.LetGo.BACK,Grid.outOfBin(one,NoteStore.Branch.Kind.BIN));
+            assertEquals(Grid.LetGo.BACK,Grid.outOfBin(one,NoteStore.Branch.Kind.ARCHIVE));
+            assertEquals(Grid.LetGo.BACK,Grid.outOfBin(one,NoteStore.Branch.Kind.TEMP));
+        }
+        assertEquals("a file onto a note is kept with it",Grid.LetGo.INTO,Grid.outOfBin(file,note));
+        assertEquals("two notes are not put together from the bin",Grid.LetGo.BACK,Grid.outOfBin(note,note));
+        assertEquals(Grid.LetGo.BACK,Grid.outOfBin(folder,note));
+        assertEquals("a place is not carried out of anything",Grid.LetGo.BACK,Grid.outOfBin(NoteStore.Branch.Kind.BIN,null));
+    }
+
     @Test public void theDockComesFirstThenThePopUpThenWhatIsAroundIt() {
         assertEquals(Grid.Zone.DOCK,Grid.zone(true,true,false,false));
         assertEquals(Grid.Zone.DOCK,Grid.zone(true,false,false,true));

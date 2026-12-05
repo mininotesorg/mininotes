@@ -26,6 +26,15 @@ public class DesktopHomeFilesTest {
 
     private NoteStore store(Context context){NoteStore store=new NoteStore(context);open.add(store);return store;}
     private NoteStore fresh() throws Exception {NoteStore store=store(new Context(temp.newFolder()));store.getWritableDatabase();return store;}
+    /**
+     * One whose Settings send Shared with me to Home: files sent to it land on Home, as every file sent from the owner's own
+     * devices did before 2026-12-01, for the tests about Home's order, search and menu rather than where a file lands.
+     */
+    private NoteStore sharedToHome() throws Exception {
+        Context context=new Context(temp.newFolder());
+        context.getSharedPreferences("settings",0).edit().putString(NoteStore.SHARED_TO,Things.HOME).apply();
+        NoteStore store=store(context);store.getWritableDatabase();return store;
+    }
 
     private static void run(java.sql.Connection c,String sql) throws Exception {try(java.sql.Statement s=c.createStatement()){s.execute(sql);}}
     private static long one(java.sql.Connection c,String sql) throws Exception {
@@ -156,7 +165,7 @@ public class DesktopHomeFilesTest {
         return one.files.get(0).id;
     }
 
-    @Test public void aFileThatArrivesLandsOnHomeNewAndNotInTheDropBox() throws Exception {
+    @Test public void aFileSentFromMyOwnDeviceLandsInSharedWithMeNewAndNotInTheDropBox() throws Exception {
         NoteStore store=fresh();
         store.pairedWith(A,"Work laptop",true,new byte[]{4,1},new byte[]{4,2});
         byte[] plain=bytes(2048,1);
@@ -174,19 +183,25 @@ public class DesktopHomeFilesTest {
         assertNotNull("kept on Home",kept);
         assertEquals(Things.HOME,kept.note);assertEquals(COLLECTION,kept.held);assertEquals(A,kept.origin);assertTrue(kept.fresh);
         assertEquals("the sending it came in","Work laptop",store.sendingOf(id).name);assertEquals(sending.id,store.sendingOf(id).id);
-        assertEquals(List.of(id),ids(store.contents(Things.HOME),FILE));
-        assertTrue(store.contents(Things.HOME).get(store.contents(Things.HOME).size()-1).fresh);
+        // Sent on purpose, from one of this owner's own devices too: shown in Shared with me, not loose on Home (the owner,
+        // 2026-12-01: "even from my devices when something is shared it should go in the shared with me folder").
+        assertEquals(List.of(),ids(store.contents(Things.HOME),FILE));
+        assertEquals(List.of(id),ids(store.contents(NoteStore.SHARED),FILE));
+        assertTrue(store.contents(NoteStore.SHARED).get(store.contents(NoteStore.SHARED).size()-1).fresh);
         assertTrue("nothing to list in the drop box",store.transfers().isEmpty());
-        assertEquals(0,store.looseHere());assertEquals(0,store.freshTransfers());assertEquals(1,store.freshOnHome());
+        assertEquals(0,store.looseHere());assertEquals(0,store.freshTransfers());
+        // And it stays there when the notebook next opens, which takes Temp and my devices' syncing out of Shared with me.
+        store.sharedWithMeBecomesAPlace();
+        assertEquals(List.of(id),ids(store.contents(NoteStore.SHARED),FILE));
         // Opened: not new any more.
         store.opened(id);
-        assertEquals(0,store.freshOnHome());assertFalse(store.file(id).fresh);
+        assertFalse(store.file(id).fresh);
         // One copy of the bytes, counted and sealed once, kept by the sweep.
         store.sweep();assertTrue(store.fileFor(id).isFile());
         assertEquals(2048,store.weight());assertEquals(1,store.everyFileKept().size());
         // Offered again - the sender had not heard - it is answered, not fetched, and nothing is listed twice.
         assertEquals(Receipt.DROP_HAVE,Drop.answerAgain(store.transferOnTheWire(wire,A,false).state));
-        assertEquals(1,store.contents(Things.HOME).stream().filter(l->l.kind==FILE).count());
+        assertEquals(1,store.contents(NoteStore.SHARED).stream().filter(l->l.kind==FILE).count());
         assertTrue(store.transfers().isEmpty());
     }
 
@@ -217,7 +232,7 @@ public class DesktopHomeFilesTest {
     }
 
     @Test public void homeAndACollectionListCollectionsAndNotesInOneOrderThenTheirFiles() throws Exception {
-        NoteStore store=fresh();
+        NoteStore store=sharedToHome();
         NoteStore.Shelf kitchen=store.addCollectionIn(Things.HOME,"Kitchen");
         NoteStore.Note loose=note(store,Things.HOME,"Loose","Synthetic loose note");
         NoteStore.Shelf soups=store.addCollectionIn(kitchen.id,"Soups");
@@ -296,7 +311,7 @@ public class DesktopHomeFilesTest {
     }
 
     @Test public void lookingEverywhereFindsNotesCollectionsAndFilesAndSaysWhereEachIs() throws Exception {
-        NoteStore store=fresh();
+        NoteStore store=sharedToHome();
         NoteStore.Shelf kitchen=store.addCollectionIn(Things.HOME,"Kitchen");
         NoteStore.Shelf soups=store.addCollectionIn(kitchen.id,"Soups");
         NoteStore.Note leek=note(store,kitchen.id,"Leek","Synthetic leek soup for Sunday");
@@ -421,7 +436,7 @@ public class DesktopHomeFilesTest {
      * that showed them until Home had a screen has gone, and the file menu's actions work on the file on Home.
      */
     @Test public void thePcsHomeShowsEveryFileThatCameAndItsMenuWorksOnIt() throws Exception {
-        NoteStore store=fresh();
+        NoteStore store=sharedToHome();
         String one=received(store,A,"beach.jpg",bytes(30,12));Thread.sleep(5);String two=received(store,B,"song.mp3",bytes(40,13));
         List<NoteStore.Branch> files=new ArrayList<>();for(NoteStore.Branch line:store.contents(Things.HOME))if(line.kind==FILE)files.add(line);
         assertEquals("the newest first",List.of(two,one),ids(files));

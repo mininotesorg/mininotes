@@ -147,6 +147,8 @@ final class DesktopFolder extends JComponent {
     boolean lists(){return !trail.isEmpty()&&(last().kind==NoteStore.Branch.Kind.TEMP||last().kind==NoteStore.Branch.Kind.RECENT||last().kind==NoteStore.Branch.Kind.SHARED);}
     /** Whether the card is the bin's. */
     boolean inBin(){return !trail.isEmpty()&&last().kind==NoteStore.Branch.Kind.BIN;}
+    /** Whether the card open is Temp's. */
+    boolean inTemp(){return !trail.isEmpty()&&last().kind==NoteStore.Branch.Kind.TEMP;}
     /** The collection the card shows, or Home when it shows none. */
     String id(){return trail.isEmpty()||listing()?Things.HOME:last().id;}
     /**

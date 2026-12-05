@@ -192,6 +192,20 @@ final class Grid {
         }
     }
 
+    /**
+     * What letting go does to a thing carried out of the bin (the owner, 2026-12-01: "drag out of the bin"; settled
+     * 2026-12-04: "onto Home, a folder or a note, both apps. It is restored where it is dropped"; decision 369): in an empty
+     * cell it is put back there; on a folder, into it; a file on a note, with that note. Anywhere else it stays in the bin:
+     * two notes are not put together from there, and nothing goes from the bin to the archive, to Temp or back onto the bin.
+     *
+     * @param there what is in the cell, or null for an empty one
+     */
+    static LetGo outOfBin(NoteStore.Branch.Kind carried,NoteStore.Branch.Kind there) {
+        if(!moves(carried))return LetGo.BACK;
+        if(there==null)return LetGo.PLACE;
+        return onto(carried,there)==Onto.INTO?LetGo.INTO:LetGo.BACK;
+    }
+
     /** What files dragged in from another app are kept with, by what they are let go over. */
     enum Files {
         /** A note's icon: kept with the note, as dropped on its page. */

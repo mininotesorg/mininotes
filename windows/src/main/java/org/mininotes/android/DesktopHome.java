@@ -367,7 +367,7 @@ final class DesktopHome extends JPanel {
         // Down from the field goes into what was found; Enter opens the first of it.
         search.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("DOWN"),"into");
         search.getActionMap().put("into",new AbstractAction(){public void actionPerformed(ActionEvent e){Component first=firstResult();if(first!=null)first.requestFocusInWindow();}});
-        search.addActionListener(e->{if(firstResult() instanceof Row row)pad.openFound(row.thing,search.getText());});
+        search.addActionListener(e->{if(firstResult() instanceof Row row)pad.openFound(row.thing,search.getText());else if(firstResult() instanceof SettingRow setting)setting.go();});
         overviewButton=new JButton(overviewIcon());
         overviewButton.putClientProperty(com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE,com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
         overviewButton.setFocusPainted(false);overviewButton.setMargin(new Insets(7,9,7,9));
@@ -661,7 +661,7 @@ final class DesktopHome extends JPanel {
     void opened(NoteStore.Branch thing,Where where) {
         switch(thing.kind) {
             case PAGE: pad.save(()->pad.open(thing.id));return;
-            case FILE: openFile(thing);return;
+            case FILE: clickFile(thing);return;
             case FAVOURITES: folder.openFavourites();return;
             case ARCHIVE: case BIN: case TOOLS: case TEMP: case RECENT: case SHARED: folder.openPlace(thing);return;
             case WAITING: waiting(thing);return;
@@ -682,6 +682,34 @@ final class DesktopHome extends JPanel {
      */
     void openFile(NoteStore.Branch file) {
         withHeld(file,held->DesktopOpening.open(pad,held));
+    }
+
+    /**
+     * A file's icon clicked: a picture kept in a folder opens here, large over the window, with the folder's other pictures
+     * either side of it in the order the folder shows them, the left and right arrow keys and the two arrows going through
+     * them (the owner, 2026-12-01 and 04; decision 365), as an album's always did. Its menu still opens it in its program.
+     * Anything else opens as it always did.
+     */
+    void clickFile(NoteStore.Branch file) {
+        pad.disk.submit(()->{
+            NoteStore.Held held=store().file(file.id);
+            if(!Album.browsed(held))return null;
+            if(held.fresh)store().opened(held.id);
+            // Among the pictures of where it is shown: its folder, Temp, or Home (decision 373).
+            String place=store().shownWhere(held);long now=System.currentTimeMillis();
+            Map<String,NoteStore.Branch> byId=new HashMap<>();for(NoteStore.Branch one:store().shownIn(place,now))byId.put(one.id,one);
+            List<DesktopAlbum.Picture> all=new ArrayList<>();int at=-1;
+            for(NoteStore.Held one:store().picturesShownIn(place,now)) {
+                if(one.id.equals(held.id))at=all.size();
+                all.add(new DesktopAlbum.Picture(byId.get(one.id),one));
+            }
+            return at<0?null:new Object[]{all,at,place};
+        },got->{
+            if(got==null){openFile(file);return;}
+            @SuppressWarnings("unchecked") List<DesktopAlbum.Picture> all=(List<DesktopAlbum.Picture>)got[0];
+            DesktopAlbum.open(pad,(String)got[2],all,(Integer)got[1]);
+            if(file.fresh)refresh();
+        },pad::failed);
     }
 
     /**
@@ -1472,8 +1500,11 @@ final class DesktopHome extends JPanel {
         pad.disk.submit(()->store().lookingEverywhere(term),hits->{
             if(!search.getText().trim().equals(term))return;
             results.removeAll();
-            if(hits.isEmpty())DesktopUi.add(results,DesktopUi.note(Say.t("Nothing found for “{0}”.",term),420,DesktopUi.QUIET,DesktopUi.BODY.deriveFont(13f)));
+            // Settings that answer the words too (decision 367), after the notes: each opens Settings on its section.
+            List<String> settings=SettingsFind.found(term,SettingsFind.PC);
+            if(hits.isEmpty()&&settings.isEmpty())DesktopUi.add(results,DesktopUi.note(Say.t("Nothing found for “{0}”.",term),420,DesktopUi.QUIET,DesktopUi.BODY.deriveFont(13f)));
             for(NoteStore.Branch hit:hits)DesktopUi.add(results,new Row(hit));
+            for(String section:settings)DesktopUi.add(results,new SettingRow(section));
             if(scroll.getViewport().getView()!=results){gridAt=scroll.getViewport().getViewPosition();scroll.setViewportView(results);}
             results.revalidate();results.repaint();scroll.getViewport().setViewPosition(new java.awt.Point(0,0));
         },pad::failed);
@@ -1483,7 +1514,7 @@ final class DesktopHome extends JPanel {
         if(scroll.getViewport().getView()==grid)return;
         scroll.setViewportView(grid);java.awt.Point back=gridAt;SwingUtilities.invokeLater(()->scroll.getViewport().setViewPosition(back));
     }
-    private Component firstResult(){for(Component c:results.getComponents())if(c instanceof Row)return c;return null;}
+    private Component firstResult(){for(Component c:results.getComponents())if(c instanceof Row||c instanceof SettingRow)return c;return null;}
 
     /** The results: a column as wide as the window allows, in the middle of it. */
     private static final class ResultList extends JPanel implements Scrollable {
@@ -1495,6 +1526,45 @@ final class DesktopHome extends JPanel {
         public int getScrollableBlockIncrement(Rectangle r,int o,int d){return Math.max(24,r.height-48);}
         public boolean getScrollableTracksViewportWidth(){return true;}
         public boolean getScrollableTracksViewportHeight(){return false;}
+    }
+
+    /** A section of Settings the words were found in (decision 367): the gear, "Settings › Sharing"; a click or Enter opens Settings on it. */
+    final class SettingRow extends JPanel {
+        final String section;boolean over;
+        SettingRow(String section) {
+            super(new BorderLayout(12,0));this.section=section;setOpaque(false);setFocusable(true);setName("settingRow");
+            setBorder(BorderFactory.createEmptyBorder(8,10,8,10));setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            JLabel face=new JLabel(DesktopIcons.glyph("settings",22));face.setPreferredSize(new Dimension(36,36));face.setHorizontalAlignment(JLabel.CENTER);add(face,BorderLayout.WEST);
+            String line=SettingsFind.line(section);
+            JLabel name=new JLabel(line);name.setFont(DesktopUi.BODY);name.setForeground(DesktopUi.INK);add(name);
+            getAccessibleContext().setAccessibleName(line);
+            MouseAdapter hand=new MouseAdapter(){
+                public void mouseClicked(MouseEvent e){if(SwingUtilities.isLeftMouseButton(e))go();}
+                public void mouseEntered(MouseEvent e){over=true;repaint();}
+                public void mouseExited(MouseEvent e){over=false;repaint();}
+            };
+            for(Component part:new Component[]{this,face,name})part.addMouseListener(hand);
+            addFocusListener(new FocusAdapter(){public void focusGained(FocusEvent e){repaint();scrollRectToVisible(new Rectangle(getSize()));}public void focusLost(FocusEvent e){repaint();}});
+            addKeyListener(new KeyAdapter(){public void keyPressed(KeyEvent e){
+                Component[] all=results.getComponents();int at=java.util.Arrays.asList(all).indexOf(SettingRow.this);
+                if(e.getKeyCode()==KeyEvent.VK_ENTER)go();
+                else if(e.getKeyCode()==KeyEvent.VK_UP){if(at>0)all[at-1].requestFocusInWindow();else search.requestFocusInWindow();}
+                else if(e.getKeyCode()==KeyEvent.VK_DOWN){if(at+1<all.length)all[at+1].requestFocusInWindow();}
+                else return;
+                e.consume();
+            }});
+        }
+        /** Settings, on this section alone: its heading in the bar at the top, as if typed there. */
+        void go(){DesktopSettings.open(pad,SettingsFind.WHOLE.equals(section)?null:Say.t(section));}
+        @Override public Dimension getMaximumSize(){return new Dimension(Integer.MAX_VALUE,getPreferredSize().height);}
+        @Override protected void paintComponent(Graphics g0) {
+            boolean ring=isFocusOwner();
+            if(!over&&!ring)return;
+            Graphics2D g=(Graphics2D)g0.create();g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(DesktopUi.mix(DesktopUi.ACCENT,DesktopUi.PAPER,0.92f));g.fillRoundRect(0,0,getWidth()-1,getHeight()-1,12,12);
+            if(ring){g.setColor(DesktopUi.ACCENT);g.setStroke(new BasicStroke(1.5f));g.drawRoundRect(1,1,getWidth()-3,getHeight()-3,12,12);}
+            g.dispose();
+        }
     }
 
     /** One thing a word was found in: its small face, what it is called, and where it is with the words around it. */
@@ -1568,6 +1638,8 @@ final class DesktopHome extends JPanel {
             if(thing.kind==NoteStore.Branch.Kind.BIN){menu.addSeparator();item(menu,"Empty the bin…",pad::askEmptyBin);}
             // Temp's own setting: how long what is carried onto it stays (decision 79).
             if(thing.kind==NoteStore.Branch.Kind.TEMP){menu.addSeparator();pad.tempRows(menu);}
+            // Shared with me's own: where what people share arrives, as Settings' Sharing says it (the owner, 2026-12-01).
+            if(thing.kind==NoteStore.Branch.Kind.SHARED){menu.addSeparator();menu.add(DesktopSharedTo.menu(pad));}
             // Off Home, from its own menu: then it is in ⋯, and Home's menu brings it back (decision 78).
             if(Grid.tool(thing.kind)||thing.kind==NoteStore.Branch.Kind.SHARED||thing.kind==NoteStore.Branch.Kind.MESSAGES){menu.addSeparator();item(menu,"Hide from Home",()->pad.setOnHome(thing.id,false));}
             return menu;
@@ -1597,12 +1669,38 @@ final class DesktopHome extends JPanel {
      */
     JPopupMenu awayMenu(NoteStore.Branch thing,boolean bin) {
         JPopupMenu menu=new JPopupMenu();
-        item(menu,"Put back",()->pad.disk.submit(()->{store().restore(thing.kind,thing.id);return null;},
-            done->{pad.status.setToolTipText(null);pad.status.setText(Say.t("“{0}” is back where it was",named(thing)));pad.refresh();},pad::failed));
+        item(menu,"Put back",()->putBack(thing));
         if(bin)item(menu,"Delete for good…",()->pad.eraseForGood(thing));
         else item(menu,"Move to the bin",()->pad.disk.submit(()->{store().putAway(thing.kind,thing.id,false,false);store().putAway(thing.kind,thing.id,true,true);return null;},
             done->{pad.status.setToolTipText(null);pad.status.setText(Say.t("Moved to the bin"));pad.refresh();},pad::failed));
         return menu;
+    }
+
+    /**
+     * Put back out of the archive or the bin, and said in a small window with a link to it (the owner, 2026-12-01: "restoring
+     * from the bin shows a window with a link to the item"; decision 370): where it is back, and its name, which opens it. A
+     * file's link opens what holds it, the folder or the note, since the file is there to be seen.
+     */
+    void putBack(NoteStore.Branch thing) {
+        pad.disk.submit(()->{store().restore(thing.kind,thing.id);NoteStore.Branch in=store().holder(thing.kind,thing.id);return new NoteStore.Branch[]{in};},
+            found->{NoteStore.Branch in=found[0];
+                pad.status.setToolTipText(null);pad.status.setText(Say.t("“{0}” is back where it was",named(thing)));pad.refresh();
+                JDialog[] box={null};
+                JPanel body=DesktopUi.column();
+                DesktopUi.Text said=DesktopUi.note(PutBack.said(in==null?null:named(in)),360,DesktopUi.INK,DesktopUi.BODY.deriveFont(14f));said.setName("putBackSaid");
+                said.setAlignmentX(Component.LEFT_ALIGNMENT);body.add(said);
+                JButton link=DesktopUi.link("Open",()->{box[0].dispose();
+                    if(thing.kind!=NoteStore.Branch.Kind.FILE)pad.openThing(thing);
+                    else if(in==null)pad.save(pad::showHome);
+                    else pad.openThing(in);});
+                // Its own name, as it is called, not a word of ours to translate.
+                link.setText(DesktopMenus.shortly(named(thing)));link.putClientProperty("words",null);link.setName("putBackLink");
+
+                link.setIcon(DesktopIcons.glyph(thing.kind==NoteStore.Branch.Kind.PAGE?"file-text":thing.kind==NoteStore.Branch.Kind.FILE?"file":"folder",16));
+                link.setAlignmentX(Component.LEFT_ALIGNMENT);body.add(javax.swing.Box.createVerticalStrut(DesktopUi.S));body.add(link);
+                box[0]=DesktopUi.sheet(pad.frame,"Put back",body,DesktopUi.footer(DesktopUi.primary("Close",()->box[0].dispose())),false);box[0].setName("putBackBox");
+                DesktopUi.show(box[0],420,220);
+            },pad::failed);
     }
 
     // ---- drawing a thing ----------------------------------------------------------------------------------------------
@@ -2443,6 +2541,12 @@ final class DesktopHome extends JPanel {
          */
         private Icons fromGrid;private String outOf;
         /**
+         * Picked up in the bin's card (the owner, 2026-12-01: "drag out of the bin"; settled 2026-12-04: "onto Home, a folder or
+         * a note, both apps. It is restored where it is dropped"; decision 369): let go on Home, in a folder or, a file, on a
+         * note, it is put back there; anywhere else it stays in the bin.
+         */
+        private boolean fromBin;
+        /**
          * Held a moment on a collection, it opens - its card over Home, or a level in - and held on the card's name, the card
          * goes up a level (the owner, 2026-10-03: "put it at any level of grouping we have in both directions").
          */
@@ -2469,8 +2573,9 @@ final class DesktopHome extends JPanel {
 
         void press(Tile t,MouseEvent e) {
             motion.stop();moved=false;pressed=null;
-            // A thing anywhere; a place on Home, to another cell of it (decision 42); nothing out of the archive or the bin.
-            if(!SwingUtilities.isLeftMouseButton(e)||!Grid.carried(t.thing.kind)||t.where==Where.AWAY||Grid.place(t.thing.kind)&&t.where!=Where.HOME)return;
+            // A thing anywhere; a place on Home, to another cell of it (decision 42); out of the bin, to be put back where it is
+            // let go (decision 369); nothing out of the archive.
+            if(!SwingUtilities.isLeftMouseButton(e)||!Grid.carried(t.thing.kind)||t.where==Where.AWAY&&!folder.inBin()||Grid.place(t.thing.kind)&&t.where!=Where.HOME)return;
             pressed=t;pressedAt=e.getLocationOnScreen();
         }
         void drag(MouseEvent e) {
@@ -2489,14 +2594,16 @@ final class DesktopHome extends JPanel {
             Graphics2D image=preview.createGraphics();image.scale(scale,scale);t.paint(image);image.dispose();
             carried=t;moved=true;t.lifted=true;t.repaint();
             fromGrid=t.getParent() instanceof Icons i?i:null;
+            fromBin=t.where==Where.AWAY;
             // A file: its copies written now, to be ready if it is carried out of the window: with the others chosen with it,
-            // where they are all files; a note or a folder among them, this one alone.
-            if(t.thing.kind==NoteStore.Branch.Kind.FILE&&t.where!=Where.DOCK) {
+            // where they are all files; a note or a folder among them, this one alone. Not one in the bin.
+            if(t.thing.kind==NoteStore.Branch.Kind.FILE&&t.where!=Where.DOCK&&!fromBin) {
                 List<NoteStore.Branch> going=chosenWith(t);
                 for(NoteStore.Branch one:going)if(one.kind!=NoteStore.Branch.Kind.FILE){going=List.of(t.thing);break;}
                 outward=new DesktopDragOut.Going(pad,going);
             }
             outOf=fromGrid==grid?Things.HOME:fromGrid!=null&&fromGrid==folder.grid&&folder.isOpen()?folder.id():null;
+            if(fromBin)outOf=NoteStore.BIN;
             follow=ev->{
                 if(!(ev instanceof MouseEvent me)||carried==null||carried.isShowing())return;
                 if(me.getID()==MouseEvent.MOUSE_DRAGGED){lastEvent=me;at(me.getLocationOnScreen());}
@@ -2516,7 +2623,7 @@ final class DesktopHome extends JPanel {
             KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(escape);
             // What can be done to it by letting go, across the top while it is carried (decision 90).
             NoteStore.Branch.Kind k=t.thing.kind;
-            if(k==NoteStore.Branch.Kind.PAGE||k==NoteStore.Branch.Kind.FILE||DesktopMoving.shelf(k)) {
+            if(!fromBin&&(k==NoteStore.Branch.Kind.PAGE||k==NoteStore.Branch.Kind.FILE||DesktopMoving.shelf(k))) {
                 strip=new DropStrip();
                 JLayeredPane layer=pad.frame.getLayeredPane();
                 // In the bar just above Home's rows, centred, leaving the rows free to drop on: carried past it - above it or
@@ -2569,8 +2676,9 @@ final class DesktopHome extends JPanel {
             zone=Grid.zone(over(dock,screen),folder.isOpen(),folder.isOpen()&&over(folder.card,screen),over(desk,screen));
             Tile wasTarget=target;Icons wasIn=markedIn;
             target=null;cell=null;stays=false;markedIn=null;inTheWay=null;
-            boolean dockNow=zone==Grid.Zone.DOCK&&Grid.docks(carried.thing.kind);
-            boolean up=zone==Grid.Zone.UP&&from!=null&&!folder.listing();
+            boolean dockNow=zone==Grid.Zone.DOCK&&Grid.docks(carried.thing.kind)&&!fromBin;
+            // Round the bin's card too, for what is carried out of it.
+            boolean up=zone==Grid.Zone.UP&&from!=null&&(!folder.listing()||fromBin);
             springKey=null;springDo=null;
             dock.lit(dockNow);
             folder.lit(up);
@@ -2587,6 +2695,7 @@ final class DesktopHome extends JPanel {
                 if(there!=null&&there!=carried)target=there;
             }
             else if(zone==Grid.Zone.CARD&&from!=null&&!folder.listing()) {
+                // (The bin's own card is a listing: over it, what came out of it goes nowhere.)
                 // Held on ‹ and the collection above, in a card inside another: up a level. Out of the card is Home.
                 if(folder.back!=null&&over(folder.back,screen)){springKey="up:"+folder.id();springDo=folder::up;}
                 else across(folder.grid,screen);
@@ -2598,7 +2707,7 @@ final class DesktopHome extends JPanel {
             String name=named(carried.thing);
             if(edgeSaid!=null){say(edgeSaid);return;}
             say(dockNow?Say.t("Let go to put “{0}” in the dock",name)
-                :zone==Grid.Zone.DOCK?"Only a note or a folder goes in the dock"
+                :zone==Grid.Zone.DOCK?(fromBin?"It cannot go here":"Only a note or a folder goes in the dock")
                 :target!=null?onto(carried.thing,target.thing)
                 :springKey!=null&&springKey.startsWith("up:")?Say.t("Hold here to go up to “{0}”",folder.parentName())
                 :cell!=null&&!java.util.Objects.equals(markedIn==grid?Things.HOME:folder.id(),outOf)?(markedIn==grid?Say.t("Let go to move it into Home, here"):Say.t("Let go to move it into “{0}”, here",folder.name()))
@@ -2619,7 +2728,7 @@ final class DesktopHome extends JPanel {
          */
         private boolean cardEntered=true;
         private void outOfCard(Icons from,java.awt.Point screen) {
-            if(!folder.isOpen()||folder.aside()||folder.listing()||from==null)return;
+            if(!folder.isOpen()||folder.aside()||folder.listing()&&!fromBin||from==null)return;
             java.awt.Point p=new java.awt.Point(screen);SwingUtilities.convertPointFromScreen(p,folder.card);
             boolean outside=p.x<0||p.y<0||p.x>=folder.card.getWidth()||p.y>=folder.card.getHeight();
             // A card opened under the pointer waits for it to have been over the card before stepping aside.
@@ -2695,13 +2804,19 @@ final class DesktopHome extends JPanel {
             if(under!=null) {
                 // What letting go there does is Grid's, as on the phone.
                 Tile there=in.in(under[0],under[1]);
-                switch(Grid.letGo(carried.thing.kind,there==null?null:there.thing.kind,there==carried)) {
+                NoteStore.Branch.Kind thereKind=there==null?null:there.thing.kind;
+                switch(fromBin?Grid.outOfBin(carried.thing.kind,thereKind):Grid.letGo(carried.thing.kind,thereKind,there==carried)) {
                     case PLACE: cell=under;markedIn=in;land=in.boundsOn(in.paged()?in.landX:0,in.paged()?in.landY:0,under[0],under[1]);break;
                     case MERGE: case INTO: case AWAY:
                         target=there;
                         if(there.thing.kind==NoteStore.Branch.Kind.COLLECTION&&Grid.onto(carried.thing.kind,there.thing.kind)==Grid.Onto.INTO) {
                             NoteStore.Branch opening=there.thing;boolean onHome=in==grid;
                             springKey="in:"+opening.id;springDo=()->{if(folder.isOpen()&&opening.id.equals(folder.id()))return;if(onHome){cardEntered=false;folder.open(opening);}else folder.into(opening);};
+                        }
+                        // Temp opens under a hold as a folder does (decision 374): let go in it, or on a folder it holds.
+                        else if(there.thing.kind==NoteStore.Branch.Kind.TEMP&&in==grid&&!fromBin) {
+                            NoteStore.Branch temp=there.thing;
+                            springKey="in:"+NoteStore.TEMP;springDo=()->{if(folder.isOpen()&&folder.inTemp())return;cardEntered=false;folder.openPlace(temp);};
                         }
                         break;
                     default: if(there==carried){cell=under;markedIn=in;stays=true;}else inTheWay=there;
@@ -2713,11 +2828,11 @@ final class DesktopHome extends JPanel {
         /** Let go: onto a thing, into the dock, into whatever collection is seen there or onto Home, or in an empty cell of its grid. */
         private void letGo(java.awt.Point screen) {
             Tile t=carried,onto=target;Grid.Zone z=zone;Icons in=markedIn;int[] at=cell;
-            Icons from=fromGrid;String came=outOf;
+            Icons from=fromGrid;String came=outOf;final boolean bin=fromBin;
             int dockSlot=dock.slotAt(screen,t);
             int onStrip=strip!=null&&over(strip,screen)?strip.light(screen):-1;
             NoteStore.Branch thing=t.thing;
-            if(onStrip<0&&onto==null&&at!=null&&in==from&&places(from)&&outOf!=null&&t.where!=Where.DOCK&&t.where!=Where.FAVOURITES) {
+            if(onStrip<0&&!bin&&onto==null&&at!=null&&in==from&&places(from)&&outOf!=null&&t.where!=Where.DOCK&&t.where!=Where.FAVOURITES) {
                 if(from.paged()){
                     Layout.Spot to=new Layout.Spot(from.landX,from.landY,at[0],at[1]);Map<String,Layout.Spot> spots=Layout.moveTo(from.spots(),thing.id,to);
                     if(spots!=null&&!to.equals(from.spots().get(thing.id))){keepSpots(from,thing,spots,to.x()!=0||to.y()!=0?Say.t("Moved to {0}",Say.t(DesktopPages.said(to.x(),to.y()).toLowerCase(java.util.Locale.ROOT))):Say.t("Moved"));end();return;}
@@ -2728,6 +2843,7 @@ final class DesktopHome extends JPanel {
             }
             end();
             if(onStrip>=0){fromStrip(thing,onStrip);return;}
+            if(z==Grid.Zone.DOCK&&bin){pad.status.setText(Say.t("Not moved"));refreshIfStale();return;}
             if(z==Grid.Zone.DOCK) {
                 if(!Grid.docks(thing.kind)){pad.status.setText(Say.t("Only a note or a folder goes in the dock"));refreshIfStale();return;}
                 toDock(thing,dockSlot);return;
@@ -2735,10 +2851,20 @@ final class DesktopHome extends JPanel {
             // Among the favourites, let go on another: before it in their one order; in the room after them, last (decision 74).
             if(t.where==Where.FAVOURITES&&z==Grid.Zone.CARD&&folder.amongFavourites()){reorderFavourites(thing,onto==null?null:onto.thing);return;}
             // From the dock or among the favourites a thing is only listed: it goes to the dock from there, and nowhere else.
-            if(t.where==Where.DOCK||t.where==Where.FAVOURITES||t.where==Where.AWAY||from==null||came==null){pad.status.setText(Say.t("Not moved"));refreshIfStale();return;}
+            if(t.where==Where.DOCK||t.where==Where.FAVOURITES||t.where==Where.AWAY&&!bin||from==null||came==null){pad.status.setText(Say.t("Not moved"));refreshIfStale();return;}
+            // Out of the bin: put back as it is moved, in the one writing, so a move refused or not wanted leaves it in the bin.
+            final Runnable back=bin?()->store().restore(thing.kind,thing.id):null;
             boolean inCard=z==Grid.Zone.CARD,onHome=z==Grid.Zone.HOME||z==Grid.Zone.UP;
+            // Let go over the bin's own card: it stays in the bin.
+            if(bin&&inCard&&folder.inBin()){pad.status.setText(Say.t("Not moved"));refreshIfStale();return;}
             // Let go on Home round the card, stepped aside or not: the card goes once the thing is there.
             Runnable leftCard=onHome&&folder.isOpen()?folder::close:null;
+            // Let go in Temp's card, opened under the hold (decision 374): into Temp, asked for how long as on its icon; on a
+            // folder Temp holds, into that folder, below.
+            if(inCard&&folder.inTemp()) {
+                if(bin){pad.status.setText(Say.t("Not moved"));refreshIfStale();return;}
+                if(onto==null||onto.thing.kind!=NoteStore.Branch.Kind.COLLECTION){if(from==grid)holdOthers(from,thing);refreshIfStale();pad.intoTemp(thing);return;}
+            }
             if(onto!=null) {
                 Grid.Onto does=Grid.onto(thing.kind,onto.thing.kind);
                 // On the archive or the bin: put away there, as its menu puts it away, said and one Undo from where it was
@@ -2748,13 +2874,14 @@ final class DesktopHome extends JPanel {
                 // archive, the spot left behind should stay empty").
                 if(does==Grid.Onto.AWAY)holdOthers(from,thing);
                 if(does==Grid.Onto.AWAY&&onto.thing.kind==NoteStore.Branch.Kind.TEMP){refreshIfStale();pad.intoTemp(thing);return;}
+                if(does==Grid.Onto.AWAY&&bin){pad.status.setText(Say.t("Not moved"));refreshIfStale();return;}
                 if(does==Grid.Onto.AWAY) {
-                    boolean bin=onto.thing.kind==NoteStore.Branch.Kind.BIN;
-                    pad.save(()->pad.putAway(thing,bin));
+                    boolean toBin=onto.thing.kind==NoteStore.Branch.Kind.BIN;
+                    pad.save(()->pad.putAway(thing,toBin));
                     return;
                 }
                 if(does==Grid.Onto.MERGE)merge(thing,onto.thing,inCard?folder.id():Things.HOME,inCard);
-                else into(thing,onto.thing.id,named(onto.thing),onto.thing.kind,leftCard);
+                else into(thing,onto.thing.id,named(onto.thing),onto.thing.kind,leftCard,back);
                 return;
             }
             if(!inCard&&!onHome){pad.status.setText(Say.t("Not moved"));refreshIfStale();return;}
@@ -2773,7 +2900,8 @@ final class DesktopHome extends JPanel {
                         if(cells!=null)there=()->store().place(lines,cells);
                     }
                 }
-                into(thing,dest,inCard?folder.name():"Home",NoteStore.Branch.Kind.COLLECTION,leftCard,there);
+                final Runnable put=there;
+                into(thing,dest,inCard?folder.name():"Home",NoteStore.Branch.Kind.COLLECTION,leftCard,back==null?there:()->{back.run();if(put!=null)put.run();});
                 return;
             }
             if(at!=null&&in==from&&places(from)&&from.paged()) {
@@ -2796,7 +2924,7 @@ final class DesktopHome extends JPanel {
         private void end() {
             motion.stop();last=null;turnedAt=false;grid.clearPast();
             folder.stepAside(false);
-            spring.stop();springAt=null;springKey=null;springDo=null;fromGrid=null;outOf=null;cardEntered=true;outward=null;lastEvent=null;
+            spring.stop();springAt=null;springKey=null;springDo=null;fromGrid=null;outOf=null;fromBin=false;cardEntered=true;outward=null;lastEvent=null;
             if(follow!=null){Toolkit.getDefaultToolkit().removeAWTEventListener(follow);follow=null;}
             Tile t=carried;carried=null;said="";
             if(t!=null){t.lifted=false;t.repaint();}

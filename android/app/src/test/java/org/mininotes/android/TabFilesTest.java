@@ -129,4 +129,14 @@ public class TabFilesTest {
         Parcel.Sent cut=Parcel.open(Arrays.copyOf(whole,whole.length-3));
         assertNotNull(cut);assertNull(cut.files.get(0).tab);
     }
+
+    @Test public void whatIsBroughtIntoANoteIsAskedItsTabOnlyWhereThereAreSeveral() {
+        // One tab, named or not: nothing to ask.
+        assertTrue(TabFiles.asked("Bread\nMilk").isEmpty());
+        assertTrue(TabFiles.asked(Sections.line("List",0)+"\nBread").isEmpty());
+        assertTrue(TabFiles.asked("").isEmpty());
+        // Several: each as the strip calls it, in order, the first with no name of its own as Page 1.
+        String note="Bread\n"+Sections.line("Trip",1)+"\nTickets\n"+Sections.line("Later",2)+"\n";
+        assertEquals(java.util.List.of(Sections.FIRST,"Trip","Later"),TabFiles.asked(note));
+    }
 }

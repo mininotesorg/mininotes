@@ -25,6 +25,13 @@ public class SeveralTest {
         assertEquals(Several.Place.NONE,Several.place(false,NoteStore.Branch.Kind.TEMP));
     }
 
+    @Test public void notesAndFilesAreCopiedAFolderIsNot() {
+        assertTrue(Several.copied(NoteStore.Branch.Kind.FILE));
+        assertTrue(Several.copied(NoteStore.Branch.Kind.PAGE));
+        assertFalse(Several.copied(NoteStore.Branch.Kind.COLLECTION));
+        assertFalse(Several.copied(NoteStore.Branch.Kind.TEMP));
+    }
+
     @Test public void onlyThePlacesFilesAreListedInItsOrderEachOnce() {
         List<String> shown=Arrays.asList("n:list","f:b.jpg","c:trip","f:a.jpg","f:b.jpg","f:c.png");
         assertEquals(Arrays.asList("f:b.jpg","f:a.jpg","f:c.png"),Several.listed(shown,SeveralTest::file,SeveralTest::id,"f:a.jpg"));

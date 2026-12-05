@@ -174,7 +174,9 @@ final class Translation {
         List<String[]> lines=new ArrayList<>();StringBuilder input=new StringBuilder();
         for(String line:(text==null?"":text).split("\n",-1)) {
             String plain=line.replace("\r","");
-            if(plain.isBlank()){lines.add(new String[]{plain,null,""});continue;}
+            // A picture in the writing (decision 353) is kept aside as it is, as an empty line is: its words and its file's id
+            // sent to the engine came back translated, and the picture became words.
+            if(plain.isBlank()||PictureLines.isLine(plain.strip())){lines.add(new String[]{plain,null,""});continue;}
             Matcher lead=LEAD.matcher(plain);String before=lead.find()?lead.group(1):"";
             String words=plain.substring(before.length()),mark="";
             for(String m:WHOLE)if(words.length()>2*m.length()&&words.startsWith(m)&&words.endsWith(m)&&!words.startsWith(m+m.charAt(0))){mark=m;words=words.substring(m.length(),words.length()-m.length());break;}

@@ -97,7 +97,8 @@ public class DesktopDropTest {
         assertTrue(receiver.store.fileFor(first.id).isFile());
         assertEquals(8000,receiver.store.weight());
         assertEquals(0,receiver.store.freshTransfers());
-        assertEquals(2,receiver.store.freshOnHome());
+        // Shown in Shared with me, from this owner's own device too (the owner, 2026-12-01), new there until opened.
+        assertEquals(2,receiver.store.contents(NoteStore.SHARED).stream().filter(shown->shown.fresh).count());
         for(NoteStore.Loose file:now.files)receiver.store.opened(file.id);
         assertEquals(0,receiver.store.freshOnHome());
         assertTrue("nothing left in the drop box",receiver.store.transfers().isEmpty());

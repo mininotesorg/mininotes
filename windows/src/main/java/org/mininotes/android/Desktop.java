@@ -28,11 +28,15 @@ public final class Desktop {
     final JFrame frame=new JFrame("Mininotes");
     final JTextField title=new JTextField();
     final Paper page=new Paper();
+    /** The open tab's boxes, words written anywhere on the paper (the blank sheet, decision 352). */
+    final DesktopSheet blank=new DesktopSheet(this);
+    /** The pictures in the writing (decision 353, docs/PICTURES.md): drawn on the page, put in, chosen, moved and taken out. */
+    final DesktopPictureLines pictures=new DesktopPictureLines(this);
     final JLabel connection=new Dot("Connecting…");
     /** Whether this PC's notebook is encrypted, always in sight; a click opens Security. */
     final JLabel security=new JLabel();
     /** This build, beside the name in the bar - and, when a newer one is out, the way to it. */
-    static final String VERSION="0.4.062";
+    static final String VERSION="0.4.069";
     final JLabel version=new JLabel();
     /** Beside the version, only while a newer one is out: an outlined button, so it reads as one to press. */
     final JButton updateButton=new JButton();
@@ -959,6 +963,8 @@ public final class Desktop {
             @Override public Dimension getPreferredSize(){return paper.getPreferredSize();}
         };
         findBar=new DesktopFindBar(page);
+        // A match among the tab's boxes puts the cursor in that box (decision 352).
+        findBar.sheet=blank;
         // Past the last match of a tab, on to the next tab holding the words; before the first, the one before.
         findBar.tabs=(term,by)->{
             String whole=noteNow();if(base==null||!Sections.tabbed(whole))return false;
@@ -1093,13 +1099,13 @@ public final class Desktop {
     private void bind(String key,Runnable action){frame.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(key),key);frame.getRootPane().getActionMap().put(key,new AbstractAction(){public void actionPerformed(ActionEvent e){if(privately!=null&&privately.showing())return;action.run();}});}
     /** Whether the word at the caret of the page or the title could still become a private code (see PrivateCode). */
     private boolean codeBeingTyped() {
-        for(javax.swing.text.JTextComponent field:new javax.swing.text.JTextComponent[]{page,title})
+        for(javax.swing.text.JTextComponent field:writingFields())
             if(field.isFocusOwner()&&PrivateCode.typing(field.getText(),field.getCaretPosition()))return true;
         return false;
     }
     /** A save that cannot wait: an unfinished private code at the caret taken out first, so it is never written down. */
     private void dropUnfinishedCode() {
-        for(javax.swing.text.JTextComponent field:new javax.swing.text.JTextComponent[]{page,title}) {
+        for(javax.swing.text.JTextComponent field:writingFields()) {
             int[] code=PrivateCode.unfinished(field.getText(),field.getCaretPosition());
             if(code==null)continue;
             try{field.getDocument().remove(code[0],code[1]-code[0]);}catch(javax.swing.text.BadLocationException moved){/* not there now */}
@@ -1113,7 +1119,7 @@ public final class Desktop {
      */
     private void scrubCodes() {
         if(base==null)return;
-        for(javax.swing.text.JTextComponent field:new javax.swing.text.JTextComponent[]{page,title}) {
+        for(javax.swing.text.JTextComponent field:writingFields()) {
             List<int[]> codes=PrivateCode.runs(field.getText());
             if(codes.isEmpty())continue;
             int caret=PrivateCode.caretAfter(codes,field.getCaretPosition());
@@ -1125,6 +1131,12 @@ public final class Desktop {
     }
     /** Whether a change to the page is being drawn rather than typed. */
     boolean drawingPage(){return drawing;}
+    /** The fields a note is written in: the page, the title and the open tab's boxes (decision 352), for the private code guard. */
+    private List<javax.swing.text.JTextComponent> writingFields() {
+        List<javax.swing.text.JTextComponent> all=new ArrayList<>(List.of(page,title));all.addAll(blank.fields());return all;
+    }
+    /** A box on the page written in, moved or gone (decision 352): the note is being written, as typing on the page is. */
+    void boxWritten(){edited();}
     private static DocumentListener watch(Runnable action){return new DocumentListener(){public void insertUpdate(DocumentEvent e){action.run();}public void removeUpdate(DocumentEvent e){action.run();}public void changedUpdate(DocumentEvent e){action.run();}};}
     private void edited(){if(drawing||base==null)return;dirty=true;stampLine.edited();editorGeneration++;lastWriting=System.currentTimeMillis();due.remove(base.id);String limit=nearLimit()?DesktopEdits.warning(title.getText(),noteNow(),page.getDocument().getLength()):null;noteSays(limit==null?NoteLine.SAVING:limit,limit==null?NoteLine.Tone.GOING:NoteLine.Tone.FAILED,null);
         // Written in, and shared: waiting to go at once, as the phone's mark turns to the arrow.
@@ -1197,7 +1209,7 @@ public final class Desktop {
             if(!title.getText().equals(mergedTitle))title.setText(mergedTitle);
             drawing=false;
             // A size chosen while it was being written down is the page's, not the older one the notebook gave back.
-            if(base!=null&&base.id.equals(saved.id))saved.rung=base.rung;
+            if(base!=null&&base.id.equals(saved.id)){saved.rung=base.rung;saved.looks=base.looks;}
             base=saved;pageWritings++;dirty=!noteNow().equals(saved.body)||!title.getText().equals(saved.title);
             // Written in, it is one of the things open: a blank page nothing was written on never was.
             if(onPage&&written(saved))overview.remember(Overview.Kind.NOTE,saved.id);
@@ -1301,7 +1313,9 @@ public final class Desktop {
      * between. Where the tab has no line end to keep typed words off the next tab line, or its tab line is the last thing
      * in the note, one is kept ready; it is only written if something is typed.
      */
-    private void split(String body,Writers writers,int index) {
+    private void split(String body,Writers writers,int index){split(body,writers,index,false);}
+    /** @param keepBoxes the same words read again for their writers only: the boxes on the page, written in or not, stay */
+    private void split(String body,Writers writers,int index,boolean keepBoxes) {
         String text=body==null?"":body;
         List<Sections.Section> all=Sections.of(text);
         tab=Math.max(0,Math.min(index,all.size()-1));
@@ -1317,18 +1331,24 @@ public final class Desktop {
         if(s.name!=null&&s.start==text.length()&&!text.isEmpty()&&text.charAt(text.length()-1)!='\n') {
             tabBefore=tabBefore+"\n";writersBefore=Writers.join(writersBefore,Writers.of(Writers.ME,1));
         }
+        // The tab's box lines parted from its page (decision 352): the page shows only the page; with none it is the tab's words.
+        blank.read(tabWords,tabPageWriters,keepBoxes);
         if(base!=null&&base.id!=null){tabsOpen.put(base.id,tab);store.tabOpen(base.id,TabFiles.key(s.name));}
     }
 
     /** The whole note as it stands: the words around the open tab, and the tab's words as they are on the page. */
     String noteNow() {
+        // The tab's words are the page and its boxes, each box a line after them (decision 352); a tab with no box is its page,
+        // letter for letter, so an ordinary note is never touched.
         String now=page.getText();
-        return now.equals(tabWords)?tabBody:tabBefore+now+tabAfter;
+        return blank.unchanged(now)?tabBody:tabBefore+blank.text(now)+tabAfter;
     }
 
     /** Who wrote each letter of the whole note, the page's share as the page has it. */
     private Writers noteWriters() {
-        return page.getText().equals(tabWords)?Writers.join(rawWritersBefore,page.writers(),rawWritersAfter):Writers.join(writersBefore,page.writers(),writersAfter);
+        String now=page.getText();
+        if(blank.unchanged(now))return Writers.join(rawWritersBefore,blank.any()?tabPageWriters:page.writers(),rawWritersAfter);
+        return Writers.join(writersBefore,blank.writers(now,page.writers()),writersAfter);
     }
 
     /** The open tab's name, or null for a first tab with none of its own. */
@@ -1344,13 +1364,15 @@ public final class Desktop {
     /** The note says something else now, whole: the same tab stays open, found by its name, and the page follows it. */
     private void redrawWhole(String text,Writers who) {
         split(text,who,tabNamed(text,tabName(),tab));
-        redraw(tabWords,tabPageWriters);
+        redraw(blank.page(),blank.pageWriters());
         drawTabs();
     }
 
     /** The open tab on the page, from the top; drawn, not typed, and with nothing Ctrl+Z could take back across tabs. */
     private void showTab() {
-        drawing=true;page.put(tabWords,tabPageWriters);page.setCaretPosition(0);drawing=false;
+        // Each tab is read at its own lines and size (decision 349), given before its words are.
+        tabLook();
+        drawing=true;page.put(blank.page(),blank.pageWriters());page.setCaretPosition(0);drawing=false;
         ((javax.swing.undo.UndoManager)page.getClientProperty("undo")).discardAllEdits();
         if(paperScroll!=null)paperScroll.getViewport().setViewPosition(new java.awt.Point(0,0));
         drawTabs();page.requestFocusInWindow();
@@ -1468,14 +1490,20 @@ public final class Desktop {
     /** The tab in front, its words put in place of what it said, who wrote what followed as an edit is (docs/TRANSLATION.md). */
     void replaceTab(String words) {
         if(base==null||!page.isEditable())return;
-        String was=noteNow(),now=Sections.put(was,tab,words);
+        // The page's words given again (a translation): the tab's boxes stay with it (decision 352).
+        String was=noteNow(),now=Sections.put(was,tab,Boxes.any(words)?words:blank.text(words));
         if(!now.equals(was))changeTabs(was,now,tab);
     }
 
     void addTab() {
         if(base==null||!page.isEditable())return;
-        String body=noteNow(),now=Sections.add(body,null);
+        String body=noteNow(),now=Sections.add(body,null),from=TabFiles.key(tabName());
         changeTabs(body,now,Sections.of(now).size()-1);
+        // It starts as the tab it was added from looked (the owner chose this, 2026-11-16; decision 349): that one as it is
+        // called now, where adding a tab gave a first tab its name.
+        String id=base.id,fromNow=TabFiles.carried(body,now).getOrDefault(from,from),added=TabFiles.key(tabName());
+        TabLooks looks=looks(base).added(fromNow,added);
+        if(!looks.equals(looks(base))){base.looks=looks;tabLook();disk.submit(()->{store.tabAdded(id,fromNow,added);return null;},done->{},this::failed);}
         String called=Sections.of(now).get(tab).called(tab);
         String name=DesktopUi.ask(frame,"Name this tab","Name",called);
         if(name!=null&&!name.isBlank()&&!name.strip().equals(called)){String was=noteNow(),renamed=Sections.rename(was,tab,name);if(!renamed.equals(was))changeTabs(was,renamed,tab);}
@@ -1548,6 +1576,11 @@ public final class Desktop {
     /** The note's tabs changed here: written as any writing is, the open tab shown, who wrote what kept. */
     private void changeTabs(String was,String now,int index) {
         Writers who=Writers.follow(now,Writers.ME,was,noteWriters());
+        // A renamed tab keeps its lines and size, a removed one's go with it (decision 349): before the open tab is shown.
+        if(base!=null) {
+            TabLooks had=looks(base),looks=had.carried(TabFiles.carried(was,now)).kept(now);
+            if(!looks.equals(had)){base.looks=looks;String id=base.id;disk.submit(()->{store.tabsChanged(id,was,now);return null;},done->{},this::failed);}
+        }
         split(now,who,index);
         showTab();
         dirty=true;editorGeneration++;lastWriting=System.currentTimeMillis();save(null);
@@ -1608,9 +1641,9 @@ public final class Desktop {
         // and the beginning had to be scrolled back to); the same note drawn again keeps its place.
         int at=base!=null&&base.id.equals(note.id)?page.getCaretPosition():0;
         // The note's own size before its words, so they are never drawn at another note's first.
-        drawing=true;editorGeneration++;editorSession++;readingId=null;base=note;dirty=false;showSize(rung);page.lined=note.lines;title.setText(note.title);
-        // The tab it was last open on in this session, or the first (decision 142).
-        Integer wasTab=tabsOpen.get(note.id);split(note.body,note.writers,wasTab==null?0:wasTab);page.put(tabWords,tabPageWriters);
+        drawing=true;editorGeneration++;editorSession++;readingId=null;base=note;dirty=false;title.setText(note.title);
+        // The tab it was last open on in this session, or the first (decision 142); at that tab's lines and size (decision 349).
+        Integer wasTab=tabsOpen.get(note.id);split(note.body,note.writers,wasTab==null?0:wasTab);page.lined=tabLined();page.numbered=tabNumbered();showSize(rung);page.put(blank.page(),blank.pageWriters());
         page.setCaretPosition(Math.min(at,page.getDocument().getLength()));drawing=false;drawTabs();
         // One of the things open, for the overview; not a blank page nothing was written on, as on the phone.
         if(written(note))overview.remember(Overview.Kind.NOTE,note.id);
@@ -1630,7 +1663,7 @@ public final class Desktop {
         disk.submit(()->new Object[]{store.palette(),store.writersOf(id,body)},got->{
             palette=(Writers.Palette)got[0];page.inks(palette,whoWrote);
             // The note's writers, cut to the tab on the page; the rest kept for when it is written down whole.
-            if(base!=null&&base.id.equals(id)&&body.equals(tabBody)){split(body,(Writers)got[1],tab);page.follow(tabWords,tabPageWriters);rounds.repaint();}
+            if(base!=null&&base.id.equals(id)&&body.equals(tabBody)){split(body,(Writers)got[1],tab,true);page.follow(blank.page(),blank.pageWriters());rounds.repaint();}
         },this::failed);
     }
     /** "Show who wrote what", turned on or off: the page at once, and kept for the next time. */
@@ -2019,10 +2052,13 @@ public final class Desktop {
         return plus;
     }
     void refreshStanding(){updateStanding();}
+    /** The note whose people were unfolded by a click on their one round: they stay unfolded while it is the one open. */
+    String unfoldedFor;
     private void updateStanding() {
         if(base==null)return;String id=base.id;
         disk.submit(()->{
-            String shelf=shelfLine(store,id);
+            // The note's own name is the last step of its path (the owner, 2026-12-01: "the note name in the path"; decision 371).
+            String shelf=PathLine.withNote(shelfLine(store,id),"  /  ",store.thingName(NoteStore.Branch.Kind.PAGE,id));
             int files=store.notAway(store.filesOf(NoteStore.Branch.Kind.PAGE,id)).size();SwingUtilities.invokeLater(()->{if(base!=null&&base.id.equals(id)){clip.setText(files==0?"":Integer.toString(files));if(!fileCards.shows(id,files))fileCards.show(id);}});
             // Who it reaches and where each stands, and the mark worked out from them as the phone does (SyncStatus.mark).
             List<SyncStatus.Person> who=SyncStatus.who(store,id);
@@ -2047,7 +2083,16 @@ public final class Desktop {
             noteIcon=(String)text[4];noteImage=(byte[])text[5];noteFace.repaint();
             @SuppressWarnings("unchecked") List<SyncStatus.Person> who=(List<SyncStatus.Person>)text[1];
             @SuppressWarnings("unchecked") Map<String,Integer> colours=(Map<String,Integer>)text[3];
-            peopleShown=who;roundInks=colours;DesktopMark.people(rounds,who,24,this::notLinked,(one,round)->roundMenu(one,round).show(round,0,round.getHeight()+4),this::roundInk);
+            peopleShown=who;roundInks=colours;
+            // Folded into one round with their count until it is clicked (the owner, 2026-12-01: "with the contacts collapsed";
+            // settled 2026-12-04: "contacts fold into one round mark with a count; a click/tap unfolds them"; decision 371).
+            if(SyncStatus.folded(who.size(),id.equals(unfoldedFor))) {
+                rounds.removeAll();rounds.add(DesktopMark.folded(who.size(),24,()->{unfoldedFor=id;updateStanding();}));rounds.revalidate();rounds.repaint();
+                SyncMark mark=(SyncMark)text[2];
+                showNoteMark(typedHere()||saving?waitingOver(mark):mark);
+                return;
+            }
+            DesktopMark.people(rounds,who,24,this::notLinked,(one,round)->roundMenu(one,round).show(round,0,round.getHeight()+4),this::roundInk);
             // Right-click on a round: the phone's hold on it (see roundMenu).
             @SuppressWarnings("unchecked") Map<String,String> details=(Map<String,String>)text[8];
             for(int i=0;i<who.size()&&i<rounds.getComponentCount();i++){SyncStatus.Person one=who.get(i);Component round=rounds.getComponent(i);
@@ -2339,6 +2384,7 @@ public final class Desktop {
     }
     void open(String id){
         int request=++noteRequest;
+        if(!id.equals(unfoldedFor))unfoldedFor=null;
         if(base!=null&&!base.id.equals(id))sendOnLeaving(base.id);
         // Opened: what Recent lists (decision 72).
         disk.submit(()->{store.touch(NoteStore.Branch.Kind.PAGE,id);return null;},done->openList.refresh(),e->{});
@@ -2463,7 +2509,7 @@ public final class Desktop {
 
     void openThing(NoteStore.Branch thing) {
         if(thing.kind==NoteStore.Branch.Kind.PAGE)save(()->open(thing.id));
-        else if(thing.kind==NoteStore.Branch.Kind.FILE)home.openFile(thing);
+        else if(thing.kind==NoteStore.Branch.Kind.FILE)home.clickFile(thing);
         else if(thing.kind==NoteStore.Branch.Kind.FAVOURITES)save(()->{showHome();home.folder.openFavourites();});
         else if(isCollection(thing))openCollection(thing.id);
     }
@@ -2658,7 +2704,7 @@ public final class Desktop {
         if(note) {
             boolean readOnly=isOpen(branch.id)&&!page.isEditable();
             // Its text size here, the one place it is set for one note (the ⋯ menu's top sets it for the open one).
-            menu.add(sizeMenu(branch));menu.add(linesItem(branch));
+            menu.add(sizeMenu(branch));menu.add(linesItem(branch,false));
             JMenuItem attach=DesktopMenus.item("Attach a file…");attach.setEnabled(!readOnly);attach.addActionListener(a->save(()->onNote(branch,true,this::attach)));menu.add(attach);
             JMenuItem record=DesktopMenus.item("Record audio");record.setEnabled(!readOnly&&!recorder.recording());record.addActionListener(a->save(()->onNote(branch,true,this::record)));menu.add(record);
         }
@@ -2784,8 +2830,7 @@ public final class Desktop {
     void takePhotoInto(String folder){DesktopCamera.into(this,folder,store_name(folder));}
     /** Add a file… on a collection: files chosen here, kept with it. */
     private void addFiles(NoteStore.Branch collection) {
-        List<Path> sources=DesktopPick.open(frame,"Add a file",true);
-        if(!sources.isEmpty())keep(collection.id,named(collection),sources);
+        DesktopAttach.open(this,frame,"Add a file",collection.id,sources->keep(collection.id,named(collection),sources));
     }
     /** Sync now for one thing, or for everything: what waits for it goes, and the others are asked for theirs. */
     private JMenuItem syncRow(NoteStore.Branch thing) {
@@ -2890,16 +2935,22 @@ public final class Desktop {
     private void paperClicked(MouseEvent e) {
         if(base==null)return;
         javax.swing.text.JTextComponent words=(javax.swing.text.JTextComponent)e.getComponent();
+        // On a picture in the writing: the picture's own menu, as a click gives it (Open, Smaller, Larger, Move, Remove from the
+        // text; decision 353), not the page's, whose Cut and Paste meant nothing there.
+        if(words==page&&page.pictures!=null){DesktopPictureLines.Spot on=page.pictures.pictureAt(e.getPoint());if(on!=null){page.pictures.choose(on);return;}}
+        // Asked before the caret moves: whether the click was on empty paper, where Write in a box and Paste in a box start one.
+        java.awt.Point boxAt=words==page&&blank.blankAt(e.getPoint())?e.getPoint():null;
         int at=words.viewToModel2D(e.getPoint()),from=words.getSelectionStart(),to=words.getSelectionEnd();
         if(at>=0&&!(from<to&&at>=from&&at<=to))words.setCaretPosition(at);
         words.requestFocusInWindow();
-        paperMenu(words,words==page?page.linkAt(e.getPoint()):null).show(words,e.getX(),e.getY());
+        paperMenu(words,words==page?page.linkAt(e.getPoint()):null,boxAt).show(words,e.getX(),e.getY());
     }
+    JPopupMenu paperMenu(javax.swing.text.JTextComponent words,Links.Link link){return paperMenu(words,link,null);}
     /**
      * The page's menu, or the title's: an address first, where there is one under the pointer; then the words -
      * Cut and Copy while some are chosen, Paste, Select all; then the note's own menu, the same as on its tab.
      */
-    JPopupMenu paperMenu(javax.swing.text.JTextComponent words,Links.Link link) {
+    JPopupMenu paperMenu(javax.swing.text.JTextComponent words,Links.Link link,java.awt.Point boxAt) {
         List<Component> first=new ArrayList<>();
         if(link!=null) {
             first.add(line("Open link",null,true,()->page.open(link.target())));
@@ -2919,6 +2970,18 @@ public final class Desktop {
             if(words==page)first.add(line("Translate…",null,true,()->DesktopTranslate.selection(this)));
         }
         first.add(line("Paste","control V",writes&&pasting,words::paste));
+        // A box, words placed anywhere on the paper (decision 352), only when asked for here, on empty paper (the owner,
+        // 2026-12-01: "The box should only be accessible form a right click, paste in a box").
+        if(boxAt!=null&&writes) {
+            // Words, or a picture, which goes in a box as words do (the owner, 2026-12-04: "We should also be able to past in
+            // box, images included"; decision 375).
+            boolean text=false;
+            try{var clip=Toolkit.getDefaultToolkit().getSystemClipboard();text=clip.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.stringFlavor)
+                ||clip.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.imageFlavor)||clip.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.javaFileListFlavor);}
+            catch(Exception busy){/* greyed */}
+            first.add(line("Write in a box",null,true,()->blank.writeAt(boxAt)));
+            first.add(line("Paste in a box",null,text,()->blank.pasteAt(boxAt)));
+        }
         first.add(line("Select all","control A",words.getDocument().getLength()>0,words::selectAll));
         if(words==page)first.add(line("Find in this note","control F",words.getDocument().getLength()>0||Sections.tabbed(noteNow()),this::findInNote));
         first.add(new JPopupMenu.Separator());
@@ -3074,7 +3137,8 @@ public final class Desktop {
     /** The open note's words, on the clipboard: to paste into a message, a mail, anything. */
     void copyNote() {
         if(base==null)return;
-        String words=(title.getText().isBlank()?"":title.getText()+"\n\n")+noteNow();
+        // Boxes' words after their tab's, without their ⌖ row % (decision 352); a picture as [picture: Beach] (decision 353).
+        String words=(title.getText().isBlank()?"":title.getText()+"\n\n")+PictureLines.plainNote(noteNow(),Say.t(PictureLines.SAID));
         // Never a private code, nor the rest of its line, on the clipboard for another program (decision 114).
         Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(PrivateCode.scrub(words)),null);
         status.setText(Say.t("The note is copied. Paste it anywhere."));
@@ -3115,10 +3179,55 @@ public final class Desktop {
         int kept=rung;disk.submit(()->{DesktopLook.keepRung(context,kept);return null;},done->{},e->{});
     }
     /** The rung the open note is read at: its own, or this PC's. */
-    int pageSize(){return Reading.of(base==null?Reading.NONE:base.rung,rung);}
-    /** The ladder at the top of the menu: the open note's size while one is open, as its own Text size is; this PC's when none is. */
+    int pageSize(){return Reading.of(tabRung(),rung);}
+
+    // ---- each tab's own lines and size (TabLooks; the owner, 2026-11-16; decision 349) ----------------------------------
+
+    private static TabLooks looks(NoteStore.Note note){return note==null||note.looks==null?TabLooks.none():note.looks;}
+    /** Whether the open tab shows its writing lines: its own say, else the note's. */
+    boolean tabLined(){return base==null||looks(base).lines(TabFiles.key(tabName()),base.lines);}
+    /** Whether the open tab shows its line numbers in the margin: only where it was asked to (Numbering). */
+    boolean tabNumbered(){return base!=null&&looks(base).numbers(TabFiles.key(tabName()));}
+    /**
+     * Line numbers, for the open tab, beside Writing lines under This note (a person on Parlons!, 2026-11-15: "is it possible to
+     * get sequence number automatically?"; the owner, 2026-12-01: "ok"). The tab's alone, kept on this PC as its lines are.
+     */
+    private JMenuItem numbersItem() {
+        JCheckBoxMenuItem item=DesktopLook.stays(new JCheckBoxMenuItem(Say.t("Line numbers"),tabNumbered()));
+        item.addActionListener(e->{
+            if(base==null)return;
+            boolean on=item.isSelected();String id=base.id,tab=TabFiles.key(tabName());
+            base.looks=looks(base).withNumbers(tab,on);page.numbered=on;page.repaint();
+            disk.submit(()->{store.numbered(id,tab,on);return null;},done->{},this::failed);
+        });
+        return item;
+    }
+    /** The date and time put where the cursor is, as the person on Parlons! wrote it beside a line: "2026-12-01 14:05". */
+    void insertNow() {
+        if(base==null||!page.isEditable())return;
+        page.requestFocusInWindow();
+        page.replaceSelection(Numbering.stamp(java.time.ZonedDateTime.now()));
+    }
+    /** The rung the open tab is read at: its own, else the note's; {@link Reading#NONE} for this PC's. */
+    int tabRung(){return base==null?Reading.NONE:looks(base).rung(TabFiles.key(tabName()),base.rung);}
+    /**
+     * The open tab's lines and size on the page, whenever the tab on it changes or its look does. The size only where it
+     * differs: drawn again at the same size, the page would be put back where the tab before was being read.
+     */
+    private void tabLook() {
+        page.lined=tabLined();page.numbered=tabNumbered();page.repaint();
+        if(DesktopLook.size(pageSize())!=page.getFont().getSize2D())showSize(rung);
+    }
+    /**
+     * Where a change goes: from the open note's own menu (the ladder and Writing lines at its top) its open tab, by its key;
+     * from a note's menu on Home or in the tree, or for a note of one tab, null: the whole note (see {@link TabLooks#wholeNote}).
+     */
+    private String lookTab(NoteStore.Branch thing,boolean fromPage) {
+        return fromPage&&base!=null&&onPage&&base.id.equals(thing.id)&&!TabLooks.wholeNote(noteNow())?TabFiles.key(tabName()):null;
+    }
+    /** The ladder at the top of the menu: the open tab's size while a note is open, as its own Text size is; this PC's when none is. */
     private void sizeHere(int which) {
-        if(base!=null&&onPage)resize(noteAsThing(),DesktopLook.clamp(which));else setTextSize(which);
+        if(base!=null&&onPage)resize(noteAsThing(),DesktopLook.clamp(which),true);else setTextSize(which);
     }
     private NoteStore.Branch noteAsThing(){NoteStore.Branch thing=new NoteStore.Branch(NoteStore.Branch.Kind.PAGE,base.id,base.book,base.title,"",0,0,false,base.colour);thing.tone=base.tone;return thing;}
     /** The open note as its face is drawn: its colour as the page has it, and what it wears as last read. */
@@ -3128,32 +3237,39 @@ public final class Desktop {
      * A note's writing lines, shown or not (the owner, 2026-10-03: "with a right click on a note we should be able to display
      * the writing lines or not"), beside its size: kept on this PC only, and the open page drawn so at once.
      */
-    private JMenuItem linesItem(NoteStore.Branch thing) {
+    private JMenuItem linesItem(NoteStore.Branch thing,boolean fromPage) {
         boolean open=base!=null&&base.id.equals(thing.id);
+        // From the open note's own menu, its open tab's (decision 349); from Home or the tree, the whole note's.
+        String tabbed=lookTab(thing,fromPage);
         // Set by looking, as a colour is: the menu stays up (decision 107).
-        JCheckBoxMenuItem item=DesktopLook.stays(new JCheckBoxMenuItem(Say.t("Writing lines"),open?base.lines:!plainNow.contains(thing.id)));
+        JCheckBoxMenuItem item=DesktopLook.stays(new JCheckBoxMenuItem(Say.t("Writing lines"),tabbed!=null?tabLined():open?base.lines:!plainNow.contains(thing.id)));
         DesktopMenus.symbol(item,"Writing lines");
         item.addActionListener(e->{
             boolean on=item.isSelected();
-            if(base!=null&&base.id.equals(thing.id)){base.lines=on;page.lined=on;page.repaint();}
-            Set<String> now=new java.util.HashSet<>(plainNow);if(on)now.remove(thing.id);else now.add(thing.id);plainNow=now;
-            disk.submit(()->{store.lined(thing.id,on);return null;},done->{},this::failed);
+            if(base!=null&&base.id.equals(thing.id)){
+                if(tabbed!=null)base.looks=looks(base).withLines(tabbed,on);else{base.lines=on;base.looks=looks(base).noteLines();}
+                page.lined=tabLined();page.repaint();
+            }
+            if(tabbed==null){Set<String> now=new java.util.HashSet<>(plainNow);if(on)now.remove(thing.id);else now.add(thing.id);plainNow=now;}
+            disk.submit(()->{if(tabbed!=null)store.lined(thing.id,tabbed,on);else store.lined(thing.id,on);return null;},done->{},this::failed);
         });
         return item;
     }
     private JMenu sizeMenu(NoteStore.Branch thing) {
         int own=base!=null&&base.id.equals(thing.id)?base.rung:rungsNow.getOrDefault(thing.id,Reading.NONE);
-        return DesktopLook.sizes(own,rung,which->resize(thing,which));
+        return DesktopLook.sizes(own,rung,which->resize(thing,which,false));
     }
     /**
      * A size given to one note, or taken back with Reading.NONE: kept on this PC only, and the page drawn at it at
      * once when it is the one open. A note that is not open shows nothing, so the bar says what it will open at.
      */
-    void resize(NoteStore.Branch thing,int which) {
-        int kept=Reading.stored(which);boolean open=base!=null&&base.id.equals(thing.id);
-        if(open){base.rung=kept;showSize(rung);}
-        Map<String,Integer> now=new HashMap<>(rungsNow);if(Reading.known(kept))now.put(thing.id,kept);else now.remove(thing.id);rungsNow=now;
-        disk.submit(()->{store.size(thing.id,kept);return null;},done->{
+    void resize(NoteStore.Branch thing,int which){resize(thing,which,false);}
+    /** The same from the open note's own menu ({@code fromPage}): its open tab's size, where it has more than one (decision 349). */
+    void resize(NoteStore.Branch thing,int which,boolean fromPage) {
+        int kept=Reading.stored(which);boolean open=base!=null&&base.id.equals(thing.id);String tabbed=lookTab(thing,fromPage);
+        if(open){if(tabbed!=null)base.looks=looks(base).withRung(tabbed,kept);else{base.rung=kept;base.looks=looks(base).noteRung();}showSize(rung);}
+        if(tabbed==null){Map<String,Integer> now=new HashMap<>(rungsNow);if(Reading.known(kept))now.put(thing.id,kept);else now.remove(thing.id);rungsNow=now;}
+        disk.submit(()->{if(tabbed!=null)store.size(thing.id,tabbed,kept);else store.size(thing.id,kept);return null;},done->{
             if(!open){String name=thing.name==null||thing.name.isBlank()?"This note":"“"+thing.name+"”";
                 status.setText(Reading.known(kept)?Say.t("{0} opens at text size {1} of {2}",name,kept+1,Reading.RUNGS):Say.t("{0} opens at the same size as other notes",name));}
         },this::failed);
@@ -3210,7 +3326,7 @@ public final class Desktop {
         boolean atHome=!onPage&&!home.folder.isOpen();
         NoteStore.Branch card=noteOpen?null:home.folder.shown(),placeCard=noteOpen?null:home.folder.placeShown();
         boolean placeShown=placeCard!=null&&placeCard.kind!=NoteStore.Branch.Kind.TOOLS;
-        if(noteOpen){menu.add(colourMenu(noteAsThing()));lookRows(menu,noteAsThing());}
+        if(noteOpen)menu.add(colourMenu(noteAsThing()));
         else if(card!=null){menu.add(colourMenu(card));lookRows(menu,card);}
         else if(placeShown)menu.add(placeColourMenu(placeCard));
         else if(atHome)menu.add(homeColourMenu());
@@ -3219,8 +3335,13 @@ public final class Desktop {
         if(noteOpen) {
             heading(menu,"This note");
             // In the order the note's own menu has it (see thingMenu): its look, what it holds, where it goes, its words
-            // elsewhere, its past; put away last.
-            menu.add(linesItem(noteAsThing()));
+            // elsewhere, its past; put away last. Its writing lines and its icon first under it (the owner, 2026-11-16: "Ligne
+            // d'écriture and Icône should be uder Cette note in the menu").
+            menu.add(linesItem(noteAsThing(),true));
+            // Its line numbers beside its lines, and the date and time where the cursor is (Numbering; the owner, 2026-12-01).
+            menu.add(numbersItem());
+            item(menu,"Insert the date and time",this::insertNow);
+            lookRows(menu,noteAsThing());
             item(menu,"Attach a file…",()->save(this::attach));item(menu,"Attachments…",this::attachments);
             item(menu,"Move to…",()->save(()->moveTo(new NoteStore.Branch(NoteStore.Branch.Kind.PAGE,base.id,base.book,base.title==null||base.title.isBlank()?"this note":base.title,"",0,0,false))));
             boolean starred=STARRED.contains(base.id);
@@ -3238,6 +3359,11 @@ public final class Desktop {
         } else if(placeShown&&placeCard.kind==NoteStore.Branch.Kind.TEMP) {
             heading(menu,placeCard.name);
             tempRows(menu);
+            menu.addSeparator();
+        } else if(placeShown&&placeCard.kind==NoteStore.Branch.Kind.SHARED) {
+            // Shared with me open: where what people share arrives, as Settings' Sharing says it (the owner, 2026-12-01).
+            heading(menu,placeCard.name);
+            menu.add(DesktopSharedTo.menu(this));
             menu.addSeparator();
         } else if(atHome) {
             heading(menu,"Home");
@@ -4193,7 +4319,7 @@ public final class Desktop {
         // The version put back whole, on the same tab where it has it; who wrote what follows the letters it kept.
         String wasWhole=noteNow();Writers hadWhole=noteWriters();String was=page.getText();Writers had=page.writers();
         drawing=true;split(oldBody,Writers.follow(oldBody,Writers.UNKNOWN,wasWhole,hadWhole),tabNamed(oldBody,tabName(),tab));drawing=false;
-        page.setText(tabWords);page.putBack(was,had);drawTabs();save(null);
+        blank.hold(()->page.setText(blank.page()));page.putBack(was,had);drawTabs();save(null);
     }
     /**
      * A note's stamped version put back as its text (decision 218): what it says now kept as a version first, as Versions
@@ -4274,21 +4400,44 @@ public final class Desktop {
     /** Several files can be picked at once; each is kept or refused on its own, with one line for all of them. See {@link Given}. */
     private void attach() {
         if(base==null||!page.isEditable())return;
-        List<Path> sources=DesktopPick.open(frame,"Attach a file",true);
+        // The box says where from: a file already kept, the clipboard, or this PC (decision 363).
+        String id=base.id;
+        DesktopAttach.open(this,frame,"Attach a file",id,sources->attach(id,null,sources));
+    }
+    /**
+     * The paperclip's Picture here (decision 353, docs/PICTURES.md): pictures from this PC kept with the note as any file
+     * attached, and put in its words where the cursor was, each on a line of its own. Anything chosen that is not a picture is
+     * kept among the note's files only.
+     */
+    void pictureHere() {
+        if(base==null||!page.isEditable())return;
+        int at=page.getCaretPosition();String id=base.id;
+        List<Path> sources=DesktopPick.open(frame,"Picture here",true);
         if(sources.isEmpty())return;
-        attach(base.id,null,sources);
+        save(()->attach(id,null,sources,at));
     }
     /**
      * These files kept with this note: chosen with Attach, or dropped on it (see DesktopDrops.aim). {@code called}
      * is the note's, said with the outcome when it is not the one open.
      */
-    void attach(String id,String called,List<Path> sources) {
+    void attach(String id,String called,List<Path> sources){attach(id,called,sources,-1);}
+    /**
+     * The same, with the pictures among them put in the note's words at {@code inText} (decision 353: the paperclip's Picture
+     * here, or pictures dropped on the page), where the note is still open and can be written in; -1 for none.
+     */
+    void attach(String id,String called,List<Path> sources,int inText){attach(id,called,sources,inText,null);}
+    /**
+     * The same; {@code inBox}: the pictures among them are given to it once kept, where the note is still open and can be
+     * written in, and are not put in the words: Paste in a box puts each in a box (decision 375, see DesktopSheet.pasteAt).
+     */
+    void attach(String id,String called,List<Path> sources,int inText,java.util.function.Consumer<List<NoteStore.Held>> inBox) {
         status.setToolTipText(null);
         if(isOpen(id)&&!page.isEditable()){status.setText(Say.t("This note is read only here"));return;}
         status.setText(Say.t(Given.adding(sources.size())));
         disk.submit(()->{
             if(Boolean.TRUE.equals(store.readOnlyHere(id)[0]))throw new IllegalStateException("This note is read only here");
             List<String> refused=new ArrayList<>();int kept=0;String only=null;List<Path> big=new ArrayList<>();
+            List<NoteStore.Held> inWords=new ArrayList<>();
             for(Path source:sources) {
                 String name=Attachment.named(source.getFileName().toString());
                 try {
@@ -4297,21 +4446,25 @@ public final class Desktop {
                     if(store.weight()+size>Attachment.PLENTY){refused.add(Given.refusal(name,Given.FULL));continue;}
                     String key=UUID.randomUUID().toString();Path dest=store.fileFor(key).toPath();DesktopFiles.keep(context,source,dest);
                     // A picture made smaller, anything else packed, before its row is written (decision 112).
-                    try{NoteStore.Held held=store.settle(new NoteStore.Held(key,id,name,Attachment.kind(Files.probeContentType(source)),size,System.currentTimeMillis()));store.keep(held);only=held.name;}
+                    try{NoteStore.Held held=store.settle(new NoteStore.Held(key,id,name,Attachment.kind(Files.probeContentType(source)),size,System.currentTimeMillis()));store.keep(held);only=held.name;
+                        if((inText>=0||inBox!=null)&&DesktopFileCards.picture(held))inWords.add(held);}
                     catch(Exception failure){Files.deleteIfExists(dest);throw failure;}
                     kept++;
                 } catch(Exception unreadable){refused.add(Given.refusal(name,Given.UNREADABLE));}
             }
-            return new Object[]{kept,only,refused,big};
+            return new Object[]{kept,only,refused,big,inWords};
         },done->{
             int kept=(Integer)done[0];@SuppressWarnings("unchecked") List<String> refused=(List<String>)done[2];
             @SuppressWarnings("unchecked") List<Path> big=(List<Path>)done[3];
+            @SuppressWarnings("unchecked") List<NoteStore.Held> inWords=(List<NoteStore.Held>)done[4];
             // The count, and which were not kept and why, on the same line; all of it again on hover if it is long.
             // Another note than the one open: which, so the person knows where they went.
             String said=Given.added(kept,(String)done[1],refused.size(),called!=null&&!isOpen(id)?"“"+called+"”":null);
             status.setText(said+(refused.isEmpty()?"":". "+String.join("; ",refused)));
             status.setToolTipText(refused.isEmpty()?null:Given.refusals(refused));
             notTaken(said,kept,refused,big);
+            // The pictures in the words where the cursor was (decision 353), while the note is still the one open.
+            if(!inWords.isEmpty()&&base!=null&&base.id.equals(id)&&page.isEditable()){if(inBox!=null)inBox.accept(inWords);else pictures.put(inWords,inText);}
             if(kept>0)attachmentsChanged(id);
         },this::failed);
     }
@@ -4321,9 +4474,18 @@ public final class Desktop {
      * when it came, as a recording is, and goes by the road every attachment takes: the same limits, sealed on the way in
      * when the notebook is locked, said in the bar.
      */
-    void attachPicture(String id,String called,BufferedImage picture) {
+    void attachPicture(String id,String called,BufferedImage picture){attachPicture(id,called,picture,false);}
+    /**
+     * The same; {@code inText}: pasted on the page itself, the picture is put in the words where the cursor is, as well as
+     * kept among the note's files (decision 353, docs/PICTURES.md).
+     */
+    void attachPicture(String id,String called,BufferedImage picture,boolean inText){attachPicture(id,called,picture,inText,null);}
+    /** The same; {@code inBox}: the picture is given to it once kept, to be put in a box and not in the words (decision 375). */
+    void attachPicture(String id,String called,BufferedImage picture,boolean inText,java.util.function.Consumer<List<NoteStore.Held>> inBox) {
         status.setToolTipText(null);
         if(isOpen(id)&&!page.isEditable()){status.setText(Say.t("This note is read only here"));return;}
+        int at=inText&&base!=null&&base.id.equals(id)?page.getCaretPosition():-1;
+        NoteStore.Held[] keptHeld={null};
         String name=Attachment.picture(System.currentTimeMillis());String[] keptAs={name};
         status.setText(Say.t("Adding the picture…"));
         disk.submit(()->{
@@ -4335,7 +4497,7 @@ public final class Desktop {
             if(store.weight()+whole.length>Attachment.PLENTY)return Given.refusal(name,Given.FULL);
             String key=UUID.randomUUID().toString();Path dest=store.fileFor(key).toPath();DesktopFiles.keep(context,whole,dest);
             // A PNG or a JPEG, whichever is the smaller, as every picture added is (decision 112).
-            try{NoteStore.Held held=store.settle(new NoteStore.Held(key,id,name,"image/png",whole.length,System.currentTimeMillis()));store.keep(held);keptAs[0]=held.name;}
+            try{NoteStore.Held held=store.settle(new NoteStore.Held(key,id,name,"image/png",whole.length,System.currentTimeMillis()));store.keep(held);keptAs[0]=held.name;keptHeld[0]=held;}
             catch(Exception failure){Files.deleteIfExists(dest);throw failure;}
             return "";
         },refused->{
@@ -4344,6 +4506,8 @@ public final class Desktop {
             // Another note than the one open: which, after "added", so the person knows where it went.
             if(called!=null&&!isOpen(id))said=said+" to “"+called+"”";
             status.setText(said);
+            if(inBox!=null&&keptHeld[0]!=null&&base!=null&&base.id.equals(id)&&page.isEditable())inBox.accept(List.of(keptHeld[0]));
+            else if(at>=0&&keptHeld[0]!=null&&base!=null&&base.id.equals(id)&&page.isEditable())pictures.put(List.of(keptHeld[0]),at);
             attachmentsChanged(id);
         },this::failed);
     }
@@ -4464,6 +4628,8 @@ public final class Desktop {
             String body=base!=null&&base.id.equals(id)?noteNow():"";
             JPopupMenu menu=new JPopupMenu();
             JMenuItem add=DesktopMenus.item("Attach a file…");add.setEnabled(page.isEditable());add.addActionListener(e->save(this::attach));menu.add(add);
+            // A picture in the words, where the cursor is (decision 353, docs/PICTURES.md).
+            JMenuItem here=DesktopMenus.item("Picture here");here.setName("pictureHere");here.setEnabled(page.isEditable());here.addActionListener(e->pictureHere());menu.add(here);
             // The camera here too, as beside the microphone (the owner, 2026-10-18; decision 194).
             JMenuItem photo=DesktopMenus.item("Take a photo…");photo.setEnabled(page.isEditable());photo.addActionListener(e->save(()->DesktopCamera.take(this,id)));menu.add(photo);
             JMenuItem record=DesktopMenus.item("Record audio");record.setEnabled(page.isEditable()&&!recorder.recording());record.addActionListener(e->record());menu.add(record);
@@ -4484,6 +4650,8 @@ public final class Desktop {
         Map<String,String> heads=new HashMap<>();
         if(TabFiles.headed(body))for(TabFiles.Group<NoteStore.Held> group:groups)heads.put(group.files.get(0).id,group.called);
         List<JCheckBoxMenuItem> ticks=new ArrayList<>();
+        // The pictures in the note's words, said so on their lines (decision 353).
+        Set<String> inText=DesktopPictureLines.inText(body);
         JCheckBoxMenuItem all=new JCheckBoxMenuItem(Say.t("Select all"));
         JMenuItem save=DesktopMenus.item("Save on my computer…"),bin=DesktopMenus.item("Move to bin"),stamp=DesktopMenus.item("Stamp on Minima…");
         Runnable said=()->{
@@ -4499,7 +4667,8 @@ public final class Desktop {
             String head=heads.get(file.id);
             if(head!=null){JMenuItem tabName=DesktopMenus.plain(head);tabName.setEnabled(false);tabName.setName("clipTab");menu.add(tabName);}
             NoteStore.StampRow itsStamp=stamped.get(file.id);
-            JCheckBoxMenuItem one=new JCheckBoxMenuItem(file.name+"   ·   "+Attachment.size(file.bytes)+(itsStamp==null?"":"   ·   "+Integritas.noteLine(itsStamp,false)));
+            String inWords=inText.contains(file.id)?"   ·   "+Say.t("in the text"):"";
+            JCheckBoxMenuItem one=new JCheckBoxMenuItem(file.name+"   ·   "+Attachment.size(file.bytes)+inWords+(itsStamp==null?"":"   ·   "+Integritas.noteLine(itsStamp,false)));
             if(itsStamp!=null)one.setName("clipStamp");
             one.putClientProperty("CheckBoxMenuItem.doNotCloseOnMouseClick",true);
             // A box always there, empty or ticked, so it reads as something to tick; the look's own tick is not drawn.
@@ -5674,8 +5843,12 @@ public final class Desktop {
         try {
             Pairing.Said said=Pairing.read(Pairing.line(code.text().trim()));
             disk.submit(()->code.camera()?"":Envelope.code(keys.signing().getPublic(),Keys.publicKey(said.signing)),
-                digits->DesktopJoining.open(this,said,digits,shareTarget,back),this::failed);
-        } catch(Exception e){failed(e);if(back!=null)back.run();}
+                digits->DesktopJoining.open(this,said,digits,shareTarget,back),this::codeRefused);
+        } catch(Exception e){codeRefused(e);if(back!=null)back.run();}
+    }
+    /** A code refused says what to do next, not only what is wrong with it (decision 354), as the phone's does. */
+    private void codeRefused(Exception e) {
+        status.setText(Say.t(Pairing.nextStep(e)));status.setToolTipText(status.getText());
     }
     /**
      * The path's end (decision 258): paired as it was chosen, one of mine or not, told so, then the group and the shares
@@ -5708,7 +5881,11 @@ public final class Desktop {
             // One of mine chosen for a plain code: the other device counts this one as a person until its switch is turned.
             String more=choice.mine&&!Joining.saysMine(said)?Say.t("On {0}, turn My device on too.",said.name):null;
             ended.accept(how,more);
-        },e->{status.setText(Say.t("Pairing has not finished. Reopen the app to retry, or try the link again."));ended.accept(Say.t("Pairing has not finished. Reopen the app to retry, or try the link again."),null);});
+        },e->{
+            // The next step first (decision 354), as the phone says it.
+            String next=Say.t("Open Mininotes on {0}, on the same Wi-Fi as this PC, then try the link again: the pairing did not finish. Nothing was changed.",said.name);
+            status.setText(next);ended.accept(next,null);
+        });
     }
     private void accepted(Hello.Said said) {
         // A plain code, offering nothing: an invitation, Accept or Ignore (decision 163), but for a device added already.
@@ -5956,8 +6133,28 @@ public final class Desktop {
         Color rules=RULES;
         /** Whether the page is ruled: a note can be plain paper on this PC (its menu, Writing lines). */
         boolean lined=true;
+        /** Whether each line with words has its number in the margin: the open tab's Line numbers (Numbering, TabLooks). */
+        boolean numbered;
         /** Told when an address could not be opened: nothing on this PC took it. */
         java.util.function.Consumer<Exception> cannotOpen=e->{};
+        /** Whether a press is on empty paper where a box begins (the blank sheet, decision 352; see DesktopSheet). */
+        java.util.function.Predicate<java.awt.Point> blank=p->false;
+        /** Told once words have been put on the page (see put), for the boxes over it to know the page they stand beside. */
+        Runnable afterPut=()->{};
+        /** The pictures in the writing (decision 353): which lines are drawn as pictures, and the pictures drawn. Null on a page without. */
+        DesktopPictureLines pictures;
+        /** Whether a place in the words is on a line drawn as a picture. */
+        boolean onPicture(int offset){return pictures!=null&&pictures.spotAt(offset)!=null;}
+        /** How wide the page's lines are laid out, which a picture's width is a part of. */
+        int laidOutWidth(){return laidOut().width;}
+        /**
+         * The lines of the page whose first rows begin after a picture in a box beside them (decision 375: "the text written
+         * in the note is moved around the picture"), each with {the room kept at its left, how many of its rows keep it}.
+         * Reckoned by the sheet (DesktopSheet.flow) and read by the page's line view (FlushMarks); empty on a page with none.
+         */
+        Map<javax.swing.text.Element,int[]> beside=Map.of();
+        /** Whether words are being put on the page rather than typed (see put). */
+        boolean putting(){return putting;}
         /** The web and mail addresses in the words (see Links), found again when the words change. */
         private volatile List<Links.Link> links;
         List<Links.Link> links(){List<Links.Link> now=links;if(now==null)links=now=Links.find(getText());return now;}
@@ -5985,7 +6182,9 @@ public final class Desktop {
                 }
                 @Override public void mousePressed(MouseEvent e){pressed=e.getPoint();on=SwingUtilities.isLeftMouseButton(e)&&!e.isShiftDown()?linkAt(pressed):null;
                     margin=SwingUtilities.isLeftMouseButton(e)&&!e.isShiftDown()&&!e.isControlDown()&&onMargin(pressed);
-                    if(SwingUtilities.isLeftMouseButton(e)&&!e.isShiftDown()&&e.getClickCount()==1)reach(pressed);}
+                    // Under the writing: lines down to the click (decision 267). Boxes are made only from the right-click menu
+                    // (the owner, 2026-12-01), so nothing here asks for one any more; blank stays false.
+                    if(SwingUtilities.isLeftMouseButton(e)&&!e.isShiftDown()&&e.getClickCount()==1&&!blank.test(pressed))reach(pressed);}
                 // After the caret's own click, which on a second click would choose only the first word.
                 @Override public void mouseClicked(MouseEvent e){if(margin&&SwingUtilities.isLeftMouseButton(e))chooseLine(e.getPoint());}
                 @Override public void mouseReleased(MouseEvent e) {
@@ -6019,24 +6218,35 @@ public final class Desktop {
         }
 
         private static Cursor marginArrow;
-        /** The arrow of the margin, pointing right towards the line as Notepad's does (the owner, 2026-11-10): the usual arrow, mirrored. */
+        /**
+         * The arrow of the margin, pointing right towards the line as Notepad's does (the owner, 2026-11-10): the usual arrow,
+         * mirrored. Drawn as Windows draws its own, on whole pixels with no smoothing, white with a black edge, and at the size the
+         * screen's pointers are, a whole number of times the usual one: smoothed and stretched, it looked blurred (the owner,
+         * 2026-11-16: "the pointing arrow to select a line could be better looking, now it is not well defined").
+         */
         static Cursor marginArrow() {
             if(marginArrow==null) {
-                Dimension best=Toolkit.getDefaultToolkit().getBestCursorSize(32,32);
-                int side=Math.max(16,Math.max(best.width,best.height));
+                Toolkit kit=Toolkit.getDefaultToolkit();
+                double scale=1;
+                try{scale=GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration().getDefaultTransform().getScaleX();}
+                catch(RuntimeException headless){/* the usual size */}
+                Dimension best=kit.getBestCursorSize((int)Math.round(32*scale),(int)Math.round(32*scale));
+                int side=Math.max(32,Math.max(best.width,best.height)),k=Math.max(1,(int)Math.floor(side/32.0+0.25));
+                // The usual arrow on its 12 by 19 grid, its tip at the top left; mirrored below so the tip is at the top right.
+                int[][] grid={{0,0},{0,16},{4,12},{7,18},{9,17},{6,11},{11,11}};
+                int width=11,tipX=width*k;
+                int[] xs=new int[grid.length],ys=new int[grid.length];
+                for(int i=0;i<grid.length;i++){xs[i]=(width-grid[i][0])*k;ys[i]=grid[i][1]*k;}
                 java.awt.image.BufferedImage shape=new java.awt.image.BufferedImage(side,side,java.awt.image.BufferedImage.TYPE_INT_ARGB);
                 Graphics2D g=shape.createGraphics();
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
-                float s=side/32f,tip=12*s+1;
-                java.awt.geom.Path2D.Float arrow=new java.awt.geom.Path2D.Float();
-                float[][] points={{0,0},{0,17},{4,13},{6.5f,19},{9.5f,18},{7,12},{12,12}};
-                arrow.moveTo(tip,1);
-                for(int i=1;i<points.length;i++)arrow.lineTo(tip-points[i][0]*s,1+points[i][1]*s);
-                arrow.closePath();
-                g.setColor(Color.WHITE);g.fill(arrow);
-                g.setColor(Color.BLACK);g.setStroke(new BasicStroke(1f));g.draw(arrow);
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_OFF);
+                g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL,RenderingHints.VALUE_STROKE_PURE);
+                g.translate(1,1);
+                Polygon arrow=new Polygon(xs,ys,xs.length);
+                g.setColor(Color.WHITE);g.fillPolygon(arrow);
+                g.setColor(Color.BLACK);g.setStroke(new BasicStroke(k,BasicStroke.CAP_SQUARE,BasicStroke.JOIN_MITER));g.drawPolygon(arrow);
                 g.dispose();
-                marginArrow=Toolkit.getDefaultToolkit().createCustomCursor(shape,new java.awt.Point(Math.round(tip),1),"margin arrow");
+                marginArrow=kit.createCustomCursor(shape,new java.awt.Point(tipX+1,1),"margin arrow");
             }
             return marginArrow;
         }
@@ -6106,6 +6316,24 @@ public final class Desktop {
         /** Typing, Enter and Tab all come here: on lines clicked to, they are made first. */
         @Override public void replaceSelection(String content) {
             if(below>0&&content!=null&&!content.isEmpty()&&make(content))return;
+            // Enter at the end of a list's line: the next number or the same mark starts the new line; on an item with nothing
+            // after its number, the list ends and the number goes (Numbering; a person on Parlons!, 2026-11-15, "is it possible
+            // to get sequence number automatically?").
+            if("\n".equals(content)&&isEditable()&&!putting&&getSelectionStart()==getSelectionEnd())try {
+                int dot=getCaretPosition();
+                javax.swing.text.Element root=getDocument().getDefaultRootElement(),line=root.getElement(root.getElementIndex(dot));
+                int start=line.getStartOffset(),end=Math.min(getDocument().getLength(),line.getEndOffset()-1);
+                if(dot==end) {
+                    Numbering.Next next=Numbering.enter(getDocument().getText(start,end-start));
+                    if(next.ends>0){getDocument().remove(end-next.ends,next.ends);return;}
+                    if(!next.start.isEmpty()){super.replaceSelection("\n"+next.start);return;}
+                }
+            } catch(javax.swing.text.BadLocationException moved){/* an ordinary line end, then */}
+            // Typed just before or after a picture, the words go on a line of their own (decision 353): written on the picture's
+            // line, they would turn it into words. Before it, the cursor stays after them, ready for the next letter.
+            int side=pictures==null||content==null||content.isEmpty()||getSelectionStart()!=getSelectionEnd()?0:pictures.side(getCaretPosition());
+            if(side<0&&!content.endsWith("\n")){super.replaceSelection(content+"\n");setCaretPosition(Math.max(0,getCaretPosition()-1));return;}
+            if(side>0&&!content.startsWith("\n")){super.replaceSelection("\n"+content);return;}
             super.replaceSelection(content);
         }
 
@@ -6145,6 +6373,8 @@ public final class Desktop {
         @Override public Dimension getPreferredSize() {
             Dimension size=super.getPreferredSize();
             size.height+=paperBelow();
+            // Boxes written further down the sheet than the words reach (decision 352): the page is as tall as the lowest.
+            for(Component box:getComponents())if(box.isVisible())size.height=Math.max(size.height,box.getY()+box.getHeight()+getInsets().bottom);
             return size;
         }
 
@@ -6180,6 +6410,7 @@ public final class Desktop {
             String on=getText(),given=text==null?"":text;
             runs=who!=null&&who.length()==on.length()&&given.equals(on)?who.copy():Writers.follow(on,Writers.UNKNOWN,given,who);
             before=null;ink();
+            afterPut.run();
         }
 
         /** Who wrote the words a note said, read once the page was showing them: anything typed since stays yours. */
@@ -6310,7 +6541,36 @@ public final class Desktop {
             paintLinks(original);
             paintMarks(original);
             ColourEmoji colour=ColourEmoji.get();if(colour!=null)colour.paint(this,original);
+            // The pictures in the writing last, over their lines (decision 353): whatever was drawn again there is under them.
+            if(pictures!=null)pictures.paint(original);
             paintBelow(original);
+            paintNumbers(original);
+        }
+
+        /**
+         * Line numbers, where the open tab shows them (Numbering.margin): each line with words its number in the margin, left of
+         * the red line, on the row the line starts on, small and quiet. Drawn, never written: the words stay as they are.
+         */
+        private void paintNumbers(Graphics original) {
+            if(!numbered)return;
+            int[] counts=Numbering.margin(getText());
+            Graphics2D g=(Graphics2D)original.create();
+            try {
+                g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                g.setFont(getFont().deriveFont(Math.max(10f,getFont().getSize2D()*0.72f)));g.setColor(new Color(150,140,132));
+                FontMetrics small=g.getFontMetrics(),page=getFontMetrics(getFont());
+                javax.swing.text.Element root=getDocument().getDefaultRootElement();
+                Rectangle clip=g.getClipBounds();
+                for(int line=0;line<counts.length&&line<root.getElementCount();line++) {
+                    if(counts[line]==0)continue;
+                    java.awt.geom.Rectangle2D at=modelToView2D(root.getElement(line).getStartOffset());
+                    if(at==null||clip!=null&&(at.getMaxY()<clip.y||at.getY()>clip.y+clip.height))continue;
+                    String said=String.valueOf(counts[line]);
+                    float baseline=(float)(at.getY()+at.getHeight()-page.getDescent());
+                    g.drawString(said,26f-small.stringWidth(said),baseline);
+                }
+            } catch(javax.swing.text.BadLocationException notLaidOut){/* drawn next time */}
+            finally{g.dispose();}
         }
 
         /** Whether the line the cursor was last on has an underline's marks, to draw it again once the cursor leaves. */

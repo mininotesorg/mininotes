@@ -199,6 +199,10 @@ public final class MainActivity extends Activity {
     private LinearLayout noteSyncLine;
     /** Design C's head: the way back, named for where it goes; the line saying where the note lives; the tabs and their band. */
     private TextView backTo,notePath;
+    /** The open note's folders from Home down, as its path line says them before its own name; null until read. */
+    private String pathFolders;
+    /** The note whose people were unfolded by a tap on their one round: they stay unfolded while it is the one open. */
+    private String unfoldedFor;
     /** Whether a landscape keyboard has folded the note's head away to its bar. */
     private boolean compactWriting;
     private LinearLayout tabStrip;
@@ -247,6 +251,15 @@ public final class MainActivity extends Activity {
     /** What a file is being attached to, settled when the picker opens rather than when it comes back. */
     private NoteStore.Branch.Kind attachingTo=NoteStore.Branch.Kind.PAGE;
     private String attachingToId="";
+    /**
+     * Whether what comes back from the picker or the camera goes into the writing as well, at the cursor kept when it was asked
+     * (the paperclip's Picture here, decision 353): kept with the note as any file, and its picture line put in.
+     */
+    private boolean attachingIntoText;
+    private int attachingCaret;
+    /** The open note's pictures drawn in its writing (decision 353), and the pictures read lately, kept while the app runs. */
+    private PictureSpans pictures;
+    private final PictureSpans.Cache pictureCache=new PictureSpans.Cache();
     private TextView status;
     /** The open note's name, in the bar. */
     private TextView named;
@@ -832,7 +845,13 @@ public final class MainActivity extends Activity {
      * Every switch in one screen, so nobody has to look for one: the lock and its ways in, syncing, listening
      * while the pad is closed, and looking for a newer version.
      */
-    void settings() {
+    void settings(){settings(null);}
+
+    /**
+     * @param find what the bar at the top opens with: a section's heading as the main search found it (decision 367), so the
+     *             page opens on that section alone; null for the whole page
+     */
+    void settings(final String find) {
         background.submit(()->{int n=0;for(NoteStore.Contact one:store.addresses())if(one.paired())n++;
                 return new Object[]{n,store.palette(),store.collections()};},got->{
             final int paired=(Integer)got[0];palette=(Writers.Palette)got[1];
@@ -864,6 +883,12 @@ public final class MainActivity extends Activity {
             here.addView(dropRow("Send changes",waitNames,null,at,waitNames.get(at),picked->{chosen[0]=picked;if(syncAfter()>=0)setSyncAfter(waits[picked]);}));
             here.addView(under(NoteStore.RIGHT_AWAY_COSTS));
             here.addView(under("Off: a note goes when you tap its mark."));
+
+            // Sharing, a section of its own, as on the PC (the owner, 2026-12-01: "Partagé avec moi va dans ... is not clear
+            // to me how the settings works, can we structure it differently?"). The same choice is in Shared with me's menu.
+            here=section(body,"Sharing");
+            @SuppressWarnings("unchecked") final List<NoteStore.Shelf> shelves=(List<NoteStore.Shelf>)got[2];
+            here.addView(sharedToRow(shelves));
 
             // The marks say where a thing stands without words, so the words are kept here, once, for whoever asks.
             here=section(body,"What the marks mean");
@@ -902,17 +927,6 @@ public final class MainActivity extends Activity {
             int keptNow=java.util.Arrays.binarySearch(keepDays,recentDays());
             here.addView(dropRow("Recent keeps",keeps,null,Math.max(0,keptNow),keeps.get(Math.max(0,keptNow)),picked->{
                 getSharedPreferences("settings",MODE_PRIVATE).edit().putInt("recentDays",keepDays[picked]).apply();refresh();}));
-            // Where a file somebody shares with you on its own is shown (the owner, 2026-10-04: "by default let's have a
-            // folder, Shared with me, but this setting could be changed by the user"; decision 92): Home, the place Shared
-            // with me (decision 94), or any folder on Home. Kept on Home all the same, so it never goes on with a folder.
-            @SuppressWarnings("unchecked") final List<NoteStore.Shelf> shelves=(List<NoteStore.Shelf>)got[2];
-            final List<String> places=new ArrayList<>(java.util.Arrays.asList("Home",NoteStore.SHARED_WITH_ME));
-            final List<String> placeIds=new ArrayList<>(java.util.Arrays.asList(Things.HOME,""));
-            for(NoteStore.Shelf one:shelves){places.add(one.name);placeIds.add(one.id);}
-            int goesTo=Math.max(0,placeIds.indexOf(getSharedPreferences("settings",MODE_PRIVATE).getString(NoteStore.SHARED_TO,"")));
-            here.addView(dropRow("Shared with me goes to",places,null,goesTo,places.get(goesTo),picked->
-                getSharedPreferences("settings",MODE_PRIVATE).edit().putString(NoteStore.SHARED_TO,placeIds.get(picked)).apply()));
-
             // Pictures made smaller on their way in, and those already here (the owner, 2026-10-06; decision 112).
             here=section(body,"Pictures and files");
             here.addView(switchRow(Shrink.SWITCH,store.shrinkPictures(),on->store.setShrinkPictures(on)));
@@ -938,8 +952,52 @@ public final class MainActivity extends Activity {
                 here=section(body,"Updates");
                 dailyInto(here);
             }
+            // The bar at the top (the owner, 2026-12-01: "a search bar in Settings (e.g. "Partagé")"; decision 367): the
+            // sections that answer what is typed stay, the others are put away until it is emptied (SettingsFind). Read
+            // from the page as it is drawn, in the language it is drawn in, so nothing on it can be missed.
+            final List<List<View>> sections=settingSections(body);
+            final EditText bar=field("Find a setting",60);
+            final TextView none=under("");none.setVisibility(View.GONE);
+            body.addView(bar,0);body.addView(none,1);
+            final java.util.Set<View> away=new java.util.HashSet<>();
+            final Runnable look=()->{
+                String typed=bar.getText().toString().trim();int shown=0;
+                for(List<View> section:sections) {
+                    List<String> lines=new ArrayList<>();for(View one:section)settingSaid(one,lines);
+                    boolean stays=typed.isEmpty()||SettingsFind.answers(typed,"",lines);
+                    if(stays)shown++;
+                    // Only what the bar itself put away comes back: a line the page hides for its own reasons stays hidden.
+                    for(View one:section) {
+                        if(stays){if(away.remove(one))one.setVisibility(View.VISIBLE);}
+                        else if(one.getVisibility()==View.VISIBLE){one.setVisibility(View.GONE);away.add(one);}
+                    }
+                }
+                none.setText(shown==0?Say.t("Nothing found for “{0}”.",typed):"");none.setVisibility(shown==0?View.VISIBLE:View.GONE);
+            };
+            bar.addTextChangedListener(watch(look));
+            if(find!=null&&!find.trim().isEmpty())bar.setText(find);
             box[0]=new Box().setTitle("Settings").setView(scrolling(body)).create();box[0].show();
         },e->alert("Settings could not be opened."));
+    }
+
+    /**
+     * Settings' sections, as the bar keeps or puts them away: the language's line, then each rule across the page with the
+     * part under it (see {@link #section(LinearLayout,String)}), down to the next rule.
+     */
+    private static List<List<View>> settingSections(LinearLayout body) {
+        List<List<View>> all=new ArrayList<>();List<View> now=null;
+        for(int at=0;at<body.getChildCount();at++) {
+            View one=body.getChildAt(at);
+            // The rule over a section is a bare View; everything else on the page is words or holds some.
+            if(now==null||one.getClass()==View.class){now=new ArrayList<>();all.add(now);}
+            now.add(one);
+        }
+        return all;
+    }
+    /** Every word a part of the page says: its lines and its switches, not what is typed in a field. */
+    private static void settingSaid(View part,List<String> into) {
+        if(part instanceof TextView&&!(part instanceof EditText)){CharSequence said=((TextView)part).getText();if(said!=null&&said.length()>0)into.add(said.toString());}
+        else if(part instanceof android.view.ViewGroup){android.view.ViewGroup holds=(android.view.ViewGroup)part;for(int at=0;at<holds.getChildCount();at++)settingSaid(holds.getChildAt(at),into);}
     }
 
     /**
@@ -1103,11 +1161,31 @@ public final class MainActivity extends Activity {
         final TextView means=under(Node.relaysLine(this));
         final LinearLayout mine=column();
         final Runnable[] draw={null};
+        // What the line and the rows say now, to redraw only when it changed: a redraw every few seconds would flicker.
+        final java.util.function.Supplier<String> now=()->{
+            StringBuilder said=new StringBuilder(Node.relaysLine(this));
+            for(String one:Node.ownRelays(this))said.append('\n').append(one).append(' ').append(Node.relayState(one));
+            return said.toString();
+        };
+        final String[] seen={null};
         draw[0]=()->{
             mine.removeAllViews();
             for(final String one:Node.ownRelays(this))mine.addView(row(one,Node.relayState(one),()->relay(one,draw[0])));
             means.setText(Say.t(Node.relaysLine(this)));
+            seen[0]=now.get();
         };
+        // The line follows the relays by itself while Settings is open (decision 354, the owner 2026-11-17): looked at every
+        // three seconds while it is on the screen, redrawn only when it changed, and stopped when the box closes.
+        final Runnable[] tick={null};
+        tick[0]=()->{
+            if(!means.isAttachedToWindow())return;
+            if(means.isShown()&&!now.get().equals(seen[0]))draw[0].run();
+            means.postDelayed(tick[0],3000);
+        };
+        means.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            @Override public void onViewAttachedToWindow(View v){v.removeCallbacks(tick[0]);v.postDelayed(tick[0],3000);}
+            @Override public void onViewDetachedFromWindow(View v){v.removeCallbacks(tick[0]);}
+        });
         body.addView(switchRow(Relays.SWITCH,Node.publicRelays(this),on->{
             final int job=busy(on?"Connecting to the public relays…":"Letting go of the public relays…");
             background.submit(()->{Node.publicRelays(this,on);return null;},
@@ -2044,6 +2122,16 @@ public final class MainActivity extends Activity {
      */
     private void drawRounds(List<SyncStatus.Person> who) {
         rounds.removeAllViews();roundsShown=who;
+        // Folded into one round with their count until it is tapped (the owner, 2026-12-01: "with the contacts collapsed";
+        // settled 2026-12-04: "contacts fold into one round mark with a count; a click/tap unfolds them"; decision 371).
+        if(active!=null&&SyncStatus.folded(who.size(),active.id!=null&&active.id.equals(unfoldedFor))) {
+            final String id=active.id;
+            View all=disc(String.valueOf(who.size()),false);
+            all.setContentDescription(Say.t("Everybody it reaches: {0}",String.valueOf(who.size())));
+            all.setOnClickListener(v->{unfoldedFor=id;drawRounds(who);});
+            rounds.addView(all);
+            return;
+        }
         // A few rounds, those that need a look first, and the rest in one +N that lists everybody (see SyncStatus.roundsShown).
         List<SyncStatus.Person> drawn=SyncStatus.roundsShown(who,SyncStatus.PHONE_ROUNDS);
         for(final SyncStatus.Person one:drawn) {
@@ -2242,6 +2330,8 @@ public final class MainActivity extends Activity {
             loading=true;
             page.setKeyListener(null);
             page.setTextIsSelectable(true);
+            // Its boxes shown, never made, moved or changed (decision 352).
+            if(boxLayer!=null)boxLayer.readOnly();
             loading=false;
             keyboard(false);
             InputMethodManager keys=(InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
@@ -2280,7 +2370,8 @@ public final class MainActivity extends Activity {
         if(stage!=null)stage.setBackgroundColor(Tint.over(own,PAPER,wash(tone,0.12f,0.72f),darkPaper()));
         if(page!=null){page.setTextColor(INK);page.rules(Tint.over(own,LINE,wash(tone,0.35f,1f),darkPaper()));page.invalidate();
             // The writers' colours made readable on the paper they are on now, washed as it is.
-            page.inks(palette,whoWrote,Tint.over(own,PAPER,wash(tone,0.12f,0.72f),darkPaper()));}
+            page.inks(palette,whoWrote,Tint.over(own,PAPER,wash(tone,0.12f,0.72f),darkPaper()));
+            if(pictures!=null)pictures.colours(mix(LINE,PAPER,0.5f),ACCENT,MUTED);}
         if(topBar!=null)
             for(int at=0;at<topBar.getChildCount();at++) {
                 View child=topBar.getChildAt(at);
@@ -2330,7 +2421,10 @@ public final class MainActivity extends Activity {
         // Locked, and not opened since the app started: the password first, and nothing of the notebook before it.
         if(!PhoneLock.open(this)){lockedOut=true;usePaper(paperNow());unlockScreen();return;}
         store=NoteStore.of(this);store.filesOut=note->filesChanged(store.keptWith(note),note);background=new Background(handler::post);privately=new PrivateScreen(this);helpAlarm=new HelpAlarm(this);
-        if(state!=null){homeScreen().restoreViewport(state);readingPosition=state.getBundle("readingPosition");}
+        if(state!=null){homeScreen().restoreViewport(state);readingPosition=state.getBundle("readingPosition");
+            // The tab it was on, so turning the phone keeps it: the screen is made again and opened on the first tab (the owner,
+            // 2026-11-16: "when to phone flips, landscape, it goes to the first tab of the note").
+            if(state.getString("note")!=null&&state.containsKey("tab"))tabsOpen.put(state.getString("note"),state.getInt("tab"));}
         store.usually=syncAfter();
         // Shared with me a place, out of the collection 0.2.026 made for it, and the two notes everybody has, once a device
         // (decision 94). First on the worker, which does one thing at a time, so whatever is drawn next has them.
@@ -2450,7 +2544,9 @@ public final class MainActivity extends Activity {
             if(active!=note||backTo==null||notePath==null)return;
             String back=from!=null?from:names.get(names.size()-1);
             backTo.setContentDescription("Back to "+back);
-            notePath.setText(String.join(" › ",names));
+            // Then the note's own name, the last step (decision 371): said again when its title changes (showTitle).
+            pathFolders=String.join(" › ",names);
+            notePath.setText(PathLine.withNote(pathFolders," › ",note.title));
         },e->{});
     }
 
@@ -2467,11 +2563,13 @@ public final class MainActivity extends Activity {
         if(tabsHolder!=null)tabsHolder.setVisibility(compact||active==null||readOnly&&!Sections.tabbed(whole())?View.GONE:View.VISIBLE);
         noteFiles.setVisibility(compact?View.GONE:View.VISIBLE);
         noteTools.setVisibility(compact?View.VISIBLE:View.GONE);
-        LinearLayout.LayoutParams paper=(LinearLayout.LayoutParams)page.getLayoutParams();
+        // The page's frame, which holds it and its boxes (BoxLayer), is what sits in the note's column.
+        View sheetView=page.getParent() instanceof View?(View)page.getParent():page;
+        LinearLayout.LayoutParams paper=(LinearLayout.LayoutParams)sheetView.getLayoutParams();
         int margin=dp(compact?2:12);
-        if(paper.bottomMargin!=margin){paper.bottomMargin=margin;page.setLayoutParams(paper);}
+        if(paper.bottomMargin!=margin){paper.bottomMargin=margin;sheetView.setLayoutParams(paper);}
         int padding=dp(compact?6:24);
-        if(page.getPaddingBottom()!=padding)page.setPadding(0,dp(2),0,padding);
+        if(page.getPaddingBottom()!=padding)page.setPadding(page.getPaddingLeft(),dp(2),0,padding);
         if(compact)page.post(()->{if(page!=null&&!shelves)page.bringPointIntoView(Math.max(0,page.getSelectionEnd()));});
     }
 
@@ -2484,6 +2582,11 @@ public final class MainActivity extends Activity {
         tools.row("Attach a file…",this::attach);
         tools.row("Take a photo…",this::takePhotoHere);
         tools.row("Record audio",this::record);
+        if(!readOnly){
+            tools.heading("Picture here");
+            tools.row("From the gallery…",()->pictureFrom(false));
+            tools.row("From the camera…",()->pictureFrom(true));
+        }
         tools.show(anchor);
     }
 
@@ -2538,6 +2641,7 @@ public final class MainActivity extends Activity {
             "this note","",0,0,false,note.colour));
         top.addView(noteSync);
         rounds=new LinearLayout(this);rounds.setGravity(Gravity.CENTER_VERTICAL);roundsShown=new ArrayList<>();
+        pathFolders=null;if(note.id==null||!note.id.equals(unfoldedFor))unfoldedFor=null;
         top.addView(rounds,new LinearLayout.LayoutParams(-2,-2));
         noteTools=tap("+","Note tools",22,INK,this::writingTools);
         noteTools.setVisibility(View.GONE);top.addView(noteTools);
@@ -2620,6 +2724,14 @@ public final class MainActivity extends Activity {
                 @Override public boolean onDoubleTap(MotionEvent e){tapped(e.getY());return false;}
             });
         page.setOnTouchListener((v,event)->{
+            // A tap on a picture in the writing chooses it (decision 353): the page itself does not take the tap, so it is told the
+            // gesture is over. A tap on empty paper is the page's own (lines and the cursor, decision 267): a box is made only
+            // from a hold's menu (the owner, 2026-12-01; see the long click below).
+            if(event.getActionMasked()==MotionEvent.ACTION_UP&&pictureTapped(event)) {
+                MotionEvent over=MotionEvent.obtain(event);over.setAction(MotionEvent.ACTION_CANCEL);
+                taps.onTouchEvent(over);page.onTouchEvent(over);over.recycle();
+                return true;
+            }
             taps.onTouchEvent(event);
             if(event.getActionMasked()==MotionEvent.ACTION_DOWN){pressedAt[0]=event.getX();pressedAt[1]=event.getY();linkHeld=false;}
             if(event.getActionMasked()!=MotionEvent.ACTION_UP)return false;
@@ -2632,8 +2744,12 @@ public final class MainActivity extends Activity {
         // A link held: what can be done with it, never opened (the owner, 2026-10-31: "When we long press a link, we should get a
         // menu with the basic function like copy and not opeining the link"; decision 308). Taken here, the words are not selected.
         page.setOnLongClickListener(v->{
+            // A picture held: chosen, with its own menu, as a tap chooses it (decision 353); a hold started a text selection over
+            // the picture's raw line.
+            PictureSpans.Shown picture=pictures==null||shelves?null:pictures.at(pressedAt[0],pressedAt[1]);
+            if(picture!=null){linkHeld=true;choosePicture(picture,pressedAt[0],pressedAt[1]);return true;}
             final String address=linkAt(pressedAt[0],pressedAt[1]);
-            if(address==null)return false;
+            if(address==null)return boxHeld(v);
             linkHeld=true;
             Sheet sheet=new Sheet();
             sheet.row("Copy link",()->{
@@ -2648,8 +2764,25 @@ public final class MainActivity extends Activity {
             return true;
         });
         page.post(this::repaint);
-        LinearLayout.LayoutParams sheet=new LinearLayout.LayoutParams(-1,0,1);sheet.setMargins(dp(20),dp(8),dp(20),dp(12));
-        root.addView(page,sheet);
+        // The page and, over it, the boxes of the blank sheet (decision 352, BoxLayer): the layer spans the margins too, so a
+        // box's dots can stand left of the paper's edge and still be held.
+        LinearLayout.LayoutParams sheet=new LinearLayout.LayoutParams(-1,0,1);sheet.setMargins(0,dp(8),0,dp(12));
+        FrameLayout paperFrame=new FrameLayout(this);
+        FrameLayout.LayoutParams onPaper=new FrameLayout.LayoutParams(-1,-1);onPaper.setMargins(dp(20),0,dp(20),0);
+        paperFrame.addView(page,onPaper);
+        boxLayer=new BoxLayer(this,page,boxHost());
+        paperFrame.addView(boxLayer,new FrameLayout.LayoutParams(-1,-1));
+        // Pictures in the writing (decision 353): drawn where the note has their file, read off this thread, no wider than the
+        // paper; Backspace and Delete beside one take it out of the text, the file staying with the note.
+        pictures=new PictureSpans(page,(id,widest,then)->background.submitLater(()->pagePicture(id,widest),then::accept,e->then.accept(null)),pictureCache);
+        final BoxLayer boxesHere=boxLayer;
+        pictures.laidOut=boxesHere::again;
+        pictures.colours(mix(LINE,PAPER,0.5f),ACCENT,MUTED);
+        page.deleting=new Pad.Deleting() {
+            @Override public boolean backspace(){return pictureKey(true);}
+            @Override public boolean delete(){return pictureKey(false);}
+        };
+        root.addView(paperFrame,sheet);
         // Files dragged in from another app onto the page are kept with the note, as the clip keeps them.
         page.setOnDragListener((v,event)->filesOver(v,event,this::keepDropped));
         // And a picture pasted on it - a screenshot copied, a picture the keyboard sends - as a messaging app takes one.
@@ -2660,6 +2793,8 @@ public final class MainActivity extends Activity {
         if(privately!=null)privately.watch(page,()->!loading&&!readOnly,null);
         page.addTextChangedListener(watch(()->{
             if(loading)return;
+            // Lines come or go above a box: it moves with them, so it stays beside its words (decision 352).
+            if(boxLayer!=null&&boxLayer.active())boxLayer.pageChanged(pageWords());
             // A shared note that has just been written in is waiting to go, from this keystroke and not
             // from whenever the notebook next gets round to saying so. The mark is what sends it, so it
             // has to be ready to be pressed the moment there is something to send.
@@ -2749,6 +2884,337 @@ public final class MainActivity extends Activity {
         on.post(()->{if(page!=on)return;loading=true;try{on.trimMade();}finally{loading=false;}});
     }
 
+    // ---- pictures in the writing (decision 353, docs/PICTURES.md; PictureLines, PicturePage, PictureSpans) -----------------
+
+    /**
+     * A finger lifted on a picture in the writing after a plain tap: the picture chosen, with what can be done with it. Beside a
+     * picture, on its line, the cursor goes under it, where writing goes on: the picture's own line takes no letters, which would
+     * turn it into words.
+     */
+    private boolean pictureTapped(MotionEvent up) {
+        if(pictures==null||page==null||shelves||linkHeld||page.stoppedSliding()||page.hasSelection())return false;
+        if(up.getEventTime()-up.getDownTime()>=ViewConfiguration.getLongPressTimeout())return false;
+        int slop=ViewConfiguration.get(this).getScaledTouchSlop();
+        if(Math.abs(up.getX()-pressedAt[0])>slop||Math.abs(up.getY()-pressedAt[1])>slop)return false;
+        PictureSpans.Shown one=pictures.at(up.getX(),up.getY());
+        if(one!=null){choosePicture(one,up.getX(),up.getY());return true;}
+        PictureSpans.Shown beside=readOnly?null:pictures.onLine(up.getY());
+        if(beside==null)return false;
+        underPicture(beside);
+        return true;
+    }
+
+    /** The cursor at the start of the line under a picture, made where the picture is the last line. */
+    private void underPicture(PictureSpans.Shown one) {
+        int line=pictures.lineOf(one);
+        if(line<0)return;
+        String text=page.getText().toString();
+        int at=0;
+        for(int i=0;i<=line&&at>=0;i++){int next=text.indexOf('\n',at);at=next<0?-1:next+1;}
+        if(at<0){loading=true;try{page.makeLines(1);}finally{loading=false;}}
+        else page.setSelection(Math.min(at,page.length()));
+        writeOn();
+    }
+
+    /**
+     * A picture chosen (PICTURES.md: "an outline shows, with Open, Smaller / Larger, Move up / Move down a line, and Remove
+     * from the text"). On a note only read, it is opened and nothing else (PICTURES.md, "Read only").
+     */
+    private void choosePicture(final PictureSpans.Shown one,float x,float y) {
+        final int line=pictures.lineOf(one);
+        if(line<0)return;
+        final String id=one.id;
+        final PictureSpans drawing=pictures;
+        drawing.choose(one,true);
+        Sheet sheet=new Sheet();
+        sheet.closed=()->drawing.choose(one,false);
+        sheet.row("Open",()->openPicture(id));
+        sheet.row("Copy",()->copyPicture(id));
+        if(!readOnly) {
+            String text=page.getText().toString();
+            if(one.percent>PictureLines.THIRD)sheet.row("Smaller",()->pictureChanged(line,id,(t,c)->PictureLines.put(t,line,PictureLines.at(t,line).smaller(),c)));
+            if(one.percent<PictureLines.WHOLE)sheet.row("Larger",()->pictureChanged(line,id,(t,c)->PictureLines.put(t,line,PictureLines.at(t,line).larger(),c)));
+            // One line in place of Move up and Move down (the owner, 2026-12-05: "instead of monter descendre we have déplacer
+            // and then we can drag it anywhere", and of a picture moved freely: "if we could do that without a box, that would
+            // be even better"): the picture leaves its line for a box on that row, and follows the next finger put on it.
+            if(boxLayer!=null)sheet.row("Drag to move",()->{
+                if(page==null||boxLayer==null||shelves||readOnly)return;
+                PictureLines.Picture was=PictureLines.at(page.getText().toString(),line);
+                if(was==null||!was.id.equals(id))return;
+                pictureChanged(line,id,(t,c)->PictureLines.remove(t,line));
+                if(PictureLines.at(page.getText().toString(),line)!=null&&PictureLines.at(page.getText().toString(),line).id.equals(id))return;
+                boxLayer.startPicture(line,new PictureLines.Picture(was.words,was.id,Boxes.pictureWide(was.width)),true);
+            });
+            sheet.row("Remove from the text",()->pictureChanged(line,id,(t,c)->PictureLines.remove(t,line)));
+        }
+        sheet.show(page,x,y);
+    }
+
+    /** One of the note's pictures on the clipboard, as the file itself (the owner, 2026-12-05: "We should have a copier also when we click an normal picture in a note"). */
+    private void copyPicture(String id) {
+        background.submit(()->store.file(id),held->{if(held!=null)copyFile(held.id,held.name);else toast(READ_FAILED);},e->alert(READ_FAILED));
+    }
+
+    /** One of the note's pictures opened, as its card on the strip opens it. */
+    private void openPicture(String id) {
+        background.submit(()->store.file(id),held->{if(held!=null)openFile(held);else toast(READ_FAILED);},e->alert(READ_FAILED));
+    }
+
+    /**
+     * A chosen picture changed by the rules (PictureLines), when its line still holds it: the page keeps the place it shows, and
+     * the edit reaches it as typing would, so it is saved, sent and merged as any writing is.
+     */
+    private void pictureChanged(int line,String id,java.util.function.BiFunction<String,Integer,PictureLines.Edit> how) {
+        if(page==null||shelves||readOnly)return;
+        String text=page.getText().toString();
+        PictureLines.Picture now=PictureLines.at(text,line);
+        if(now==null||!now.id.equals(id))return;
+        PictureLines.Edit done=how.apply(text,Math.max(0,page.getSelectionStart()));
+        if(done==null)return;
+        Runnable back=page.keepPlace();
+        putPageText(done.text,done.caret);
+        back.run();
+    }
+
+    /** Backspace or Delete next to a picture (PICTURES.md: "takes it out of the text the same way, nothing lost"); false where they do as usual. */
+    private boolean pictureKey(boolean back) {
+        if(page==null||pictures==null||shelves||readOnly)return false;
+        String text=page.getText().toString();
+        int caret=page.getSelectionStart();
+        PictureLines.Edit done=back?PicturePage.backspace(text,caret,pictures.files()):PicturePage.delete(text,caret,pictures.files());
+        if(done==null)return false;
+        putPageText(done.text,done.caret);
+        return true;
+    }
+
+    /**
+     * The page's words made these, only what differs replaced (PicturePage.change): who wrote the rest keeps their letters, the
+     * boxes stay beside their lines, and the note is written down as after typing. The cursor put where the edit says.
+     */
+    private void putPageText(String now,int caret) {
+        Editable text=page.getText();
+        int[] d=PicturePage.change(text.toString(),now);
+        if(d[0]!=d[1]||d[0]!=d[2])text.replace(d[0],d[1],now,d[0],d[2]);
+        page.setSelection(Math.max(0,Math.min(caret,page.length())));
+        // The note's files say which pictures are in the text.
+        showFiles();
+    }
+
+    /** The paperclip on a note: a picture where the cursor is, from the gallery or the camera (decision 353), or any file kept with it. */
+    private void clip(View anchor) {
+        if(holding()!=NoteStore.Branch.Kind.PAGE||page==null||active==null||readOnly){attach();return;}
+        Sheet sheet=new Sheet();
+        sheet.heading("Picture here");
+        sheet.row("From the gallery…",()->pictureFrom(false));
+        sheet.row("From the camera…",()->pictureFrom(true));
+        sheet.row("Attach a file…",this::attach);
+        sheet.show(anchor);
+    }
+
+    /** Picture here: the picker or the camera, what comes back kept with the note and put in the writing at the cursor as it is now. */
+    private void pictureFrom(boolean camera) {
+        if(page==null||active==null||shelves||readOnly)return;
+        int caret=Math.max(0,page.getSelectionStart());
+        attachingPlace=null;
+        if(camera)takePhoto(NoteStore.Branch.Kind.PAGE,active.id);else attach(NoteStore.Branch.Kind.PAGE,active.id,"image/*");
+        // Set once the picker or the camera is asked for: either of them clears it first.
+        attachingIntoText=true;attachingCaret=caret;
+    }
+
+    /** Pictures pasted or shared into the open note: kept with it, and put in the writing at the cursor. */
+    private void picturesHere(List<Uri> files,List<String> refused) {
+        if(page==null||active==null||shelves){keepDropped(files);return;}
+        if(readOnly){toast(readOwner.isEmpty()?"Read only":"Read only. Ask "+readOwner+" to let you write in it.");return;}
+        final String note=active.id;final int caret=Math.max(0,page.getSelectionStart());
+        keepFiles(NoteStore.Branch.Kind.PAGE,note,files,refused,null,kept->picturesInto(note,caret,kept));
+    }
+
+    /**
+     * Files just kept with a note, its pictures put in its writing one after the other at the cursor (PictureLines.insert), each
+     * saying its file's name without its ending. Anything else stays among the note's files only. Nothing where the note is no
+     * longer the one open, or takes no writing: the files are kept all the same.
+     */
+    private void picturesInto(String note,int caret,List<NoteStore.Held> kept) {
+        if(page==null||pictures==null||active==null||shelves||readOnly||!note.equals(active.id))return;
+        String text=page.getText().toString();
+        int at=Math.max(0,Math.min(caret,text.length()));
+        java.util.Set<String> ids=new java.util.HashSet<>(pictures.files());
+        boolean any=false;
+        for(NoteStore.Held one:kept) {
+            if(!picture(one)||!PictureLines.isId(one.id))continue;
+            PictureLines.Edit put=PictureLines.insert(text,at,new PictureLines.Picture(PictureLines.wordsFor(one.name),one.id,PictureLines.WHOLE));
+            text=put.text;at=put.caret;ids.add(one.id);any=true;
+        }
+        if(!any)return;
+        // Drawn at once, before the strip has read the note's files again.
+        pictures.files(ids);
+        putPageText(text,at);
+    }
+
+    /**
+     * Paste in a box, with a picture copied (the owner, 2026-12-04: "We should also be able to past in box, images included
+     * after a long press in a note"; decision 375): the picture kept with the note as a pasted one is, then put in a box on the
+     * row held, the note's words beside it.
+     */
+    private void pictureInBox(final int row,List<Uri> files) {
+        if(page==null||active==null||shelves||readOnly||boxLayer==null)return;
+        final String note=active.id;
+        keepFiles(NoteStore.Branch.Kind.PAGE,note,files,new ArrayList<>(),null,kept->{
+            if(page==null||pictures==null||boxLayer==null||active==null||shelves||readOnly||!note.equals(active.id))return;
+            java.util.Set<String> ids=new java.util.HashSet<>(pictures.files());
+            int at=row;
+            for(NoteStore.Held one:kept) {
+                if(!picture(one)||!PictureLines.isId(one.id))continue;
+                ids.add(one.id);pictures.files(ids);
+                boxLayer.startPicture(at++,new PictureLines.Picture(PictureLines.wordsFor(one.name),one.id,PictureLines.THIRD));
+            }
+        });
+    }
+
+    /** A picture in a box tapped (decision 375): what a picture in the writing offers, at the two widths a box draws one. */
+    private void boxPictureTapped(View at,final BoxLayer.Chosen one) {
+        Sheet sheet=new Sheet();
+        sheet.row("Open",()->openPicture(one.id()));
+        sheet.row("Copy",()->copyPicture(one.id()));
+        if(!readOnly) {
+            sheet.row(one.half()?"Smaller":"Larger",one::resize);
+            // One line in place of Move up and Move down (the owner, 2026-12-05: "instead of monter descendre we have déplacer
+            // and then we can drag it anywhere").
+            sheet.row("Drag to move",one::carry);
+            sheet.row("Remove from the text",one::remove);
+        }
+        sheet.show(at);
+    }
+
+    /** One of the note's pictures for its page: read through the lock, made no wider than the paper needs, turned upright. */
+    private PictureSpans.Loaded pagePicture(String id,int widest) throws Exception {
+        NoteStore.Held held=store.file(id);
+        if(held==null||!picture(held)||held.bytes>Attachment.LIMIT)return null;
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        PhoneLock.copyOut(store.fileFor(id),bytes);
+        byte[] all=bytes.toByteArray();
+        android.graphics.BitmapFactory.Options size=new android.graphics.BitmapFactory.Options();size.inJustDecodeBounds=true;
+        android.graphics.BitmapFactory.decodeByteArray(all,0,all.length,size);
+        if(size.outWidth<=0||size.outHeight<=0)return null;
+        int turn=Pictures.PAINTER.turn(all);
+        boolean across=turn>=5&&turn<=8;
+        int wide=across?size.outHeight:size.outWidth,high=across?size.outWidth:size.outHeight;
+        int sample=1;while(wide/(sample*2)>=Math.max(1,widest))sample*=2;
+        android.graphics.BitmapFactory.Options small=new android.graphics.BitmapFactory.Options();small.inSampleSize=sample;
+        android.graphics.Bitmap made=android.graphics.BitmapFactory.decodeByteArray(all,0,all.length,small);
+        if(made==null)return null;
+        if(turn>1&&turn<=8) {
+            android.graphics.Matrix how=new android.graphics.Matrix();
+            switch(turn) {
+                case 2: how.postScale(-1,1);break;
+                case 3: how.postRotate(180);break;
+                case 4: how.postScale(1,-1);break;
+                case 5: how.postRotate(90);how.postScale(-1,1);break;
+                case 6: how.postRotate(90);break;
+                case 7: how.postRotate(270);how.postScale(-1,1);break;
+                default: how.postRotate(270);break;
+            }
+            android.graphics.Bitmap upright=android.graphics.Bitmap.createBitmap(made,0,0,made.getWidth(),made.getHeight(),how,true);
+            if(upright!=made)made.recycle();
+            made=upright;
+        }
+        return new PictureSpans.Loaded(made,wide,high);
+    }
+
+    // ---- the blank sheet (decision 352, docs/SHEET.md; Boxes, BoxLayer) ----------------------------------------------------
+
+    /**
+     * A hold on empty paper, beside a line's words or under the writing: a menu under the finger with Write in a box and Paste
+     * in a box, the only ways a box is made (the owner, 2026-12-01: "Even when we input text, it seem if we are not at the line
+     * first position, it put it in a box, this is quite annoying. The box should only be accessible form a right click, paste
+     * in a box"). Taken, the words are not selected, as with a link held. Anywhere else the hold does what it always did.
+     */
+    private boolean boxHeld(View v) {
+        if(boxLayer==null||page==null||readOnly||page.hasSelection())return false;
+        // On a picture in a box nothing is selected and no box is started: a tap on it opens its menu (decision 375).
+        if(boxLayer.onPicture(pressedAt[0],pressedAt[1])){linkHeld=true;return true;}
+        final Boxes.Box spot=boxLayer.spotAt(pressedAt[0],pressedAt[1]);
+        if(spot==null)return false;
+        linkHeld=true;
+        android.content.ClipboardManager clip=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+        CharSequence held=null;
+        try{if(clip!=null&&clip.hasPrimaryClip()&&clip.getPrimaryClip().getItemCount()>0)held=clip.getPrimaryClip().getItemAt(0).coerceToText(this);}
+        catch(RuntimeException unreadable){/* nothing to paste, then */}
+        boolean copied=false;
+        // A picture copied, with no words to it: Paste in a box puts the picture in one (decision 375).
+        final List<Uri> copiedPictures=new ArrayList<>();
+        try {
+            copied=clip!=null&&clip.hasPrimaryClip();
+            android.content.ClipData all=copied?clip.getPrimaryClip():null;
+            if(all!=null&&all.getDescription()!=null&&all.getDescription().hasMimeType("image/*"))
+                for(int i=0;i<all.getItemCount();i++)if(all.getItemAt(i).getUri()!=null)copiedPictures.add(all.getItemAt(i).getUri());
+        } catch(RuntimeException unreadable){/* nothing to paste, then */}
+        final String words=held==null||!copiedPictures.isEmpty()?null:held.toString();
+        // Where the page's own hold would have put the cursor: at the end of the line held beside, or of the writing.
+        final float x=pressedAt[0],y=pressedAt[1];
+        Sheet sheet=new Sheet();
+        for(String one:Boxes.held(copied,words!=null&&!words.isBlank(),!copiedPictures.isEmpty())) {
+            switch(one) {
+                case "Paste": sheet.row(one,()->{if(page==null)return;
+                    page.requestFocus();page.setSelection(Math.max(0,Math.min(page.length(),page.getOffsetForPosition(x,y))));
+                    page.onTextContextMenuItem(android.R.id.paste);});break;
+                case "Write in a box": sheet.row(one,()->boxLayer.start(spot,null));break;
+                default: sheet.row(one,()->{if(copiedPictures.isEmpty())boxLayer.start(spot,words);else pictureInBox(spot.row,copiedPictures);});
+            }
+        }
+        sheet.show(v,pressedAt[0],pressedAt[1]);
+        return true;
+    }
+
+    private BoxLayer.Host boxHost() {
+        return new BoxLayer.Host() {
+            @Override public boolean writable(){return page!=null&&active!=null&&!readOnly;}
+            @Override public void changed(){boxWritten();}
+            @Override public void backToPage(int row){backFromBox(row);}
+            @Override public void writeIn(EditText box) {
+                if(readOnly)return;
+                box.requestFocus();
+                if(android.os.Build.VERSION.SDK_INT>=30) {
+                    android.view.WindowInsetsController asking=box.getWindowInsetsController();
+                    if(asking!=null)asking.show(android.view.WindowInsets.Type.ime());
+                }
+                InputMethodManager keys=(InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
+                if(keys!=null)keys.showSoftInput(box,0);
+            }
+            @Override public void watch(EditText box){if(privately!=null)privately.watch(box,()->!loading&&!readOnly,null);}
+            @Override public java.util.Set<String> pictureFiles(){return pictures==null?java.util.Collections.emptySet():pictures.files();}
+            @Override public PictureSpans.Loaded picture(final String id,int widest,final Runnable then) {
+                PictureSpans.Loaded got=pictureCache.get(id);
+                if(got!=null||then==null)return got;
+                background.submitLater(()->pagePicture(id,widest),loaded->{if(loaded!=null&&loaded.picture!=null){pictureCache.put(id,loaded);then.run();}},e->{});
+                return null;
+            }
+            @Override public void pictureTapped(View at,BoxLayer.Chosen picture){boxPictureTapped(at,picture);}
+        };
+    }
+
+    /** A box written in, moved or emptied: writing, as a keystroke on the page is (see the page's watcher). */
+    private void boxWritten() {
+        if(loading||readOnly||page==null)return;
+        if(pageShared)wantsSending();
+        lastTouch=System.currentTimeMillis();
+        edits++;saidState();
+        String limit=NoteLimit.near(0,tabBefore.length()+page.length()+tabAfter.length(),page.length(),tabWords.isEmpty()?1:Sections.of(tabBody).size());
+        noteSays(limit==null?NoteLine.SAVING:limit,limit==null?NoteLine.Tone.GOING:NoteLine.Tone.FAILED,null);
+        handler.removeCallbacks(autoSave);handler.postDelayed(autoSave,SAVE_DELAY);
+    }
+
+    /** Enter in a box: the cursor back on the page, at the start of the line under the box, the lines made where it is past the last. */
+    private void backFromBox(int row) {
+        if(page==null||readOnly)return;
+        String text=page.getText().toString();
+        int at=0,line=0;
+        while(line<row){int next=text.indexOf('\n',at);if(next<0)break;at=next+1;line++;}
+        if(line<row){loading=true;try{page.makeLines(row-line);}finally{loading=false;}}
+        else page.setSelection(Math.min(at,page.length()));
+        writeOn();
+    }
+
     /** Web and mail addresses in the note, marked so they can be seen and opened. */
     private void linkify() {
         if(page==null)return;
@@ -2797,7 +3263,9 @@ public final class MainActivity extends Activity {
     private void load(NoteStore.Note note) {
         if(edits!=saved)return;
         // At its own size before its words, so they are not drawn first at the size of the page they replace.
-        active=note;saved=edits;page.setTextSize(pageSize());page.lined(note.lines);fill(note);
+        // At its open tab's size before its words (fill gives it, once the tab is known), so they are not drawn first at the
+        // size of the page they replace.
+        active=note;saved=edits;fill(note);
         // Opened: what Recent lists (decision 72). On the worker, as every write is.
         final String touched=note.id;background.submit(()->{store.touch(NoteStore.Branch.Kind.PAGE,touched);return null;},done->{},e->{});
         homeScreen().noteOpened(note);
@@ -2810,6 +3278,8 @@ public final class MainActivity extends Activity {
         // And its face, which the blank page's bar was drawn with the default of.
         pageLook();
         restoreReadingPosition(note.id);
+        // Its files, read for this note: the strip, and the pictures its writing draws (decision 353).
+        showFiles();
     }
 
     private void restoreReadingPosition(String id) {
@@ -2830,7 +3300,8 @@ public final class MainActivity extends Activity {
         // The tab it was last open on in this session, or the first (decision 142).
         Integer was=note.id==null?null:tabsOpen.get(note.id);
         split(kept,note.writers,was==null?0:was);
-        loading=true;page.put(tabWords,tabPageWriters);loading=false;
+        tabLook();
+        putTab(false);
         holdsTab();drawTabs();
         linkify();
         // Opened at the top, the cursor at its start: it opened at the end, which on a long note is somewhere in the middle
@@ -2855,7 +3326,8 @@ public final class MainActivity extends Activity {
             // The note's writers, cut to the tab on the page; the rest kept for when it is written down whole.
             if(!body.equals(tabBody))return;
             split(body,(Writers)got[1],tab);
-            page.follow(tabWords,tabPageWriters);
+            page.follow(pageText,pageTextWriters);
+            if(boxLayer!=null)boxLayer.followWriters(tabSheet,tabParted);
             askWhatIsOwed();
         },e->{});
     }
@@ -2868,6 +3340,25 @@ public final class MainActivity extends Activity {
     private int tab;
     private String tabBody="",tabWords="",tabBefore="",tabAfter="";
     private Writers tabPageWriters=Writers.none(),writersBefore=Writers.none(),writersAfter=Writers.none(),rawWritersBefore=Writers.none(),rawWritersAfter=Writers.none();
+    /**
+     * The blank sheet (decision 352): the open tab's words parted into its page and its boxes (null where it has no box), their
+     * writers parted the same way, and what goes on the page (the tab's words themselves where it has no box); the boxes over it.
+     */
+    private Boxes.Tab tabSheet;
+    private BoxWriters.Parted tabParted;
+    private String pageText="";
+    private Writers pageTextWriters=Writers.none();
+    private BoxLayer boxLayer;
+
+    /** The open tab on the page, and its boxes over it: put, or put in place of what it said with the reader kept where they were. */
+    private void putTab(boolean replace) {
+        loading=true;
+        try{if(replace)page.replace(pageText,pageTextWriters);else page.put(pageText,pageTextWriters);}finally{loading=false;}
+        if(boxLayer!=null)boxLayer.load(tabSheet,tabWords,tabParted,pageWords());
+    }
+
+    /** The tab's words as they stand: the page's, then its boxes' lines. With no box on the tab, the page's, untouched. */
+    private String withBoxes(String pageNow){return boxLayer!=null&&boxLayer.active()?boxLayer.text(pageNow):pageNow;}
 
     /**
      * The note cut around one tab: its words go on the page, and what is before and after them is kept to put them back
@@ -2884,6 +3375,12 @@ public final class MainActivity extends Activity {
         tabBefore=text.substring(0,s.start);tabAfter=text.substring(s.end);
         rawWritersBefore=writersBefore=w.slice(0,s.start);rawWritersAfter=writersAfter=w.slice(s.end,text.length());
         tabPageWriters=w.slice(s.start,s.end);
+        // The tab's box lines (decision 352) are not the page's: they are drawn over it (BoxLayer). A tab with none puts
+        // its words on the page as they are, letter for letter, as before.
+        tabSheet=Boxes.any(tabWords)?Boxes.of(tabWords):null;
+        tabParted=tabSheet==null?null:BoxWriters.of(tabWords,tabPageWriters);
+        pageText=tabSheet==null?tabWords:tabSheet.page;
+        pageTextWriters=tabSheet==null?tabPageWriters:tabParted.page;
         if(tab<all.size()-1&&s.start==s.end&&s.end<text.length()&&text.charAt(s.end)!='\n') {
             tabAfter="\n"+tabAfter;writersAfter=Writers.join(Writers.of(Writers.ME,1),writersAfter);
         }
@@ -2896,7 +3393,7 @@ public final class MainActivity extends Activity {
     /** The whole note as it stands: the words around the open tab, and the tab's words as they are on the page. */
     private String whole() {
         if(page==null)return kept==null?"":kept;
-        String now=pageWords();
+        String now=withBoxes(pageWords());
         return now.equals(tabWords)?tabBody:tabBefore+now+tabAfter;
     }
 
@@ -2912,6 +3409,11 @@ public final class MainActivity extends Activity {
         String now=pageWords();
         int made=page.unwrittenFrom();
         Writers mine=made>=0?page.writers().slice(0,made):page.writers();
+        // With boxes, the tab's words and writers are the page's and the boxes' together; as read, the tab's as read.
+        if(boxLayer!=null&&boxLayer.active()) {
+            Writers withThem=boxLayer.writers(now,mine);
+            if(withThem==null){now=tabWords;mine=tabPageWriters;}else{now=boxLayer.text(now);mine=withThem;}
+        }
         return now.equals(tabWords)?Writers.join(rawWritersBefore,mine,rawWritersAfter):Writers.join(writersBefore,mine,writersAfter);
     }
 
@@ -2939,7 +3441,9 @@ public final class MainActivity extends Activity {
 
     /** The open tab on the page, from the top. */
     private void showTab() {
-        loading=true;page.put(tabWords,tabPageWriters);loading=false;
+        // Each tab is read at its own lines and size (decision 349), given before its words are.
+        tabLook();
+        putTab(false);
         holdsTab();linkify();drawTabs();
         page.setSelection(0);
         final Pad opened=page;page.post(()->{if(page==opened)opened.scrollTo(0,0);});
@@ -3076,9 +3580,14 @@ public final class MainActivity extends Activity {
     private void addTab() {
         if(page==null||active==null)return;
         if(readOnly){toast("Read only");return;}
-        String body=whole();
+        String body=whole(),from=tabKey();
         String now=Sections.add(body,null);
         changeTabs(body,now,Sections.of(now).size()-1);
+        // It starts as the tab it was added from looked (the owner chose this, 2026-11-16; decision 349): that one as it is
+        // called now, where adding a tab gave a first tab its name.
+        final String id=active.id,fromNow=TabFiles.carried(body,now).getOrDefault(from,from),added=tabKey();
+        TabLooks looks=looks(active).added(fromNow,added);
+        if(!looks.equals(looks(active))){active.looks=looks;tabLook();background.submit(()->{store.tabAdded(id,fromNow,added);return null;},done->{},e->{});}
         renameTab(tab,Sections.of(now).get(tab).called(tab));
     }
 
@@ -3137,7 +3646,8 @@ public final class MainActivity extends Activity {
     /** The tab on the screen, its words put in place by their translation, as an edit. */
     void replaceTab(String words) {
         if(page==null||readOnly)return;
-        String body=whole(),now=Sections.put(body,tab,words);
+        // The tab's boxes stay with it: the page's words were translated, not its boxes (decision 352).
+        String body=whole(),now=Sections.put(body,tab,boxLayer!=null&&boxLayer.active()?Boxes.text(words,boxLayer.boxes()):words);
         if(!now.equals(body))changeTabs(body,now,tab);
     }
     /** A translation of the tab on the screen, as a tab of its own after the others, named for its language. */
@@ -3150,6 +3660,11 @@ public final class MainActivity extends Activity {
 
     private void changeTabs(String was,String now,int index) {
         Writers who=Writers.follow(now,Writers.ME,was,wholeWriters());
+        // A renamed tab keeps its lines and size, a removed one's go with it (decision 349): before the open tab is shown.
+        if(active!=null) {
+            TabLooks had=looks(active),looks=had.carried(TabFiles.carried(was,now)).kept(now);
+            if(!looks.equals(had)){active.looks=looks;final String id=active.id;background.submit(()->{store.tabsChanged(id,was,now);return null;},done->{},e->{});}
+        }
         split(now,who,index);
         showTab();
         edits++;save();
@@ -3183,6 +3698,7 @@ public final class MainActivity extends Activity {
         if(named==null||active==null||named.getParent()==null)return;
         String said=active.title==null?"":active.title.trim();
         if(!said.contentEquals(named.getText())){named.setText(said);named.setSelected(true);}
+        if(notePath!=null&&pathFolders!=null)notePath.setText(PathLine.withNote(pathFolders," › ",said));
     }
 
     /**
@@ -3273,6 +3789,8 @@ public final class MainActivity extends Activity {
             android.view.inputmethod.InputMethodManager keys=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
             if(keys!=null)keys.restartInput(page);
         }
+        // Nor one typed in a box on the page (decision 352).
+        if(boxLayer!=null)boxLayer.scrub();
         // Addresses are marked when the typing stops rather than at every keystroke: the same moment the
         // note is written down, and cheap even on a long one.
         linkify();
@@ -3481,7 +3999,49 @@ public final class MainActivity extends Activity {
      * (see {@link Reading}). The rest of the screen stays at the pad's, so one note read large does not make
      * every menu large with it.
      */
-    private int pageSize(){return SIZES[Reading.of(active==null?Reading.NONE:active.rung,step(textSize))];}
+    private int pageSize(){return SIZES[Reading.of(tabRung(),step(textSize))];}
+
+    // ---- each tab's own lines and size (TabLooks; the owner, 2026-11-16; decision 349) ----------------------------------
+
+    private static TabLooks looks(NoteStore.Note note){return note==null||note.looks==null?TabLooks.none():note.looks;}
+    /** The open tab, as its look is kept: by its name, as its files are. */
+    private String tabKey(){return TabFiles.key(tabName());}
+    /** Whether the open tab shows its writing lines: its own say, else the note's. */
+    private boolean tabLined(){return active==null||looks(active).lines(tabKey(),active.lines);}
+    /** The rung the open tab is read at: its own, else the note's; {@link Reading#NONE} for the pad's. */
+    private int tabRung(){return active==null?Reading.NONE:looks(active).rung(tabKey(),active.rung);}
+    /** The open tab's lines and size on the page, whenever the tab on it changes or its look does. */
+    private void tabLook() {
+        if(page==null)return;
+        page.lined(tabLined());page.numbered(tabNumbered());page.setTextSize(pageSize());page.setLineSpacing(dp(6),1f);
+    }
+    /** Whether the open tab shows its line numbers in the margin: only where it was asked to (Numbering). */
+    private boolean tabNumbered(){return active!=null&&looks(active).numbers(tabKey());}
+    /**
+     * Line numbers for the open tab, beside Writing lines under This note (a person on Parlons!, 2026-11-15: "is it possible to
+     * get sequence number automatically?"; the owner, 2026-12-01: "ok"). The tab's alone, kept on this phone as its lines are.
+     */
+    private void numberTab(boolean on) {
+        if(active==null||page==null)return;
+        final String id=active.id,tab=tabKey();
+        active.looks=looks(active).withNumbers(tab,on);page.numbered(on);
+        background.submit(()->{store.numbered(id,tab,on);return null;},done->{},e->alert("Could not change that. Nothing was changed."));
+    }
+    /** The date and time put where the cursor is, as the person on Parlons! wrote it beside a line: "2026-12-01 14:05". */
+    private void insertNow() {
+        if(page==null||readOnly)return;
+        int from=Math.max(0,Math.min(page.getSelectionStart(),page.getSelectionEnd())),to=Math.max(0,Math.max(page.getSelectionStart(),page.getSelectionEnd()));
+        String now=Numbering.stamp(java.time.ZonedDateTime.now());
+        page.getText().replace(from,to,now);page.setSelection(from+now.length());
+    }
+    /**
+     * Where a change from the open note's menu goes: the open tab's key, or null for the whole note, which is where Home's
+     * menu changes it and where a note of one tab is changed too (see {@link TabLooks#wholeNote}).
+     */
+    private String lookTab(String id) {
+        boolean open=!shelves&&page!=null&&active!=null&&active.id.equals(id);
+        return open&&!TabLooks.wholeNote(whole())?tabKey():null;
+    }
 
     /**
      * A size given to one note, or taken back with {@link Reading#NONE}: kept on this phone only, and the page
@@ -3534,6 +4094,20 @@ public final class MainActivity extends Activity {
     View tempSpanRow(){return dropRow("Things stay",TEMP_SPANS,null,tempSpan(),TEMP_SPANS.get(tempSpan()),this::setTempSpan);}
 
     /**
+     * Where what people share with this phone arrives (decisions 92 and 94): Shared with me first, as it is what happens unless
+     * somebody chooses otherwise, then Home, then any folder on Home. In Settings' Sharing section and in Shared with me's own
+     * menu, as on the PC (DesktopSharedTo; the owner, 2026-12-01).
+     */
+    View sharedToRow(List<NoteStore.Shelf> shelves) {
+        final List<String> places=new ArrayList<>(java.util.Arrays.asList(NoteStore.SHARED_WITH_ME,"Home"));
+        final List<String> placeIds=new ArrayList<>(java.util.Arrays.asList("",Things.HOME));
+        for(NoteStore.Shelf one:shelves){places.add(one.name);placeIds.add(one.id);}
+        int goesTo=Math.max(0,placeIds.indexOf(getSharedPreferences("settings",MODE_PRIVATE).getString(NoteStore.SHARED_TO,"")));
+        return dropRow("What is shared with you arrives in",places,null,goesTo,places.get(goesTo),picked->
+            getSharedPreferences("settings",MODE_PRIVATE).edit().putString(NoteStore.SHARED_TO,placeIds.get(picked)).apply());
+    }
+
+    /**
      * The places a + makes things in (the owner, 2026-10-04: "all groups including Temp, Archive, Favourites and Bin should
      * have the + button"; decision 87): what is made there is made on Home and put in the place.
      */
@@ -3560,7 +4134,8 @@ public final class MainActivity extends Activity {
      */
     void fromThisDevice(String where) {
         attachingPlace=takesNew(where)?where:null;
-        attach(NoteStore.Branch.Kind.COLLECTION,takesNew(where)?Things.HOME:where);
+        // Straight to the phone's picker: the + already said where from.
+        attach(NoteStore.Branch.Kind.COLLECTION,takesNew(where)?Things.HOME:where,"*/*");
     }
     /**
      * A photo taken where the + was pressed, kept there: in that folder, or on Home and then in the place (decision 123).
@@ -3713,18 +4288,27 @@ public final class MainActivity extends Activity {
     /** A note's writing lines on or off on this phone, as its colour is: the open page at once, the notebook behind it. */
     private void lineNote(NoteStore.Branch thing,boolean on) {
         final String id=thing.id;
-        if(!shelves&&active!=null&&active.id.equals(id)){active.lines=on;if(page!=null)page.lined(on);}
-        background.submit(()->{store.lined(id,on);return null;},
+        // From the open note's menu, its open tab's (decision 349); from Home, the whole note's, every tab following it.
+        final String tabbed=lookTab(id);
+        if(active!=null&&active.id.equals(id)) {
+            if(tabbed!=null)active.looks=looks(active).withLines(tabbed,on);
+            else{active.lines=on;active.looks=looks(active).noteLines();}
+            if(page!=null)page.lined(tabLined());
+        }
+        background.submit(()->{if(tabbed!=null)store.lined(id,tabbed,on);else store.lined(id,on);return null;},
             done->{},e->alert("Could not change the writing lines. Nothing was changed."));
     }
 
     private void sizeNote(NoteStore.Branch thing,int rung) {
         final int kept=Reading.stored(rung);final String id=thing.id;
-        if(!shelves&&active!=null&&active.id.equals(id)) {
-            active.rung=kept;
+        // As the writing lines: the open tab's from the open note's menu (decision 349), the whole note's from Home.
+        final String tabbed=lookTab(id);
+        if(active!=null&&active.id.equals(id)) {
+            if(tabbed!=null)active.looks=looks(active).withRung(tabbed,kept);
+            else{active.rung=kept;active.looks=looks(active).noteRung();}
             if(page!=null){page.setTextSize(pageSize());page.setLineSpacing(dp(6),1f);}
         }
-        background.submit(()->{store.size(id,kept);return null;},
+        background.submit(()->{if(tabbed!=null)store.size(id,tabbed,kept);else store.size(id,kept);return null;},
             done->{},e->alert("Could not change that text size. Nothing was changed."));
     }
 
@@ -3809,7 +4393,8 @@ public final class MainActivity extends Activity {
         withText(thing,"Nothing to send",text->{
             save();
             // Never a private code, nor the rest of its line, handed to another app (decision 114).
-            Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,PrivateCode.scrub(text));
+            // A box's words go as words, without its "⌖ row %" (decision 352); a picture in the writing as "[picture: Beach]" (decision 353).
+            Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,PrivateCode.scrub(PictureLines.plainNote(text,Say.t(PictureLines.SAID))));
             startActivity(Intent.createChooser(send,"Send"));
         });
     }
@@ -3940,7 +4525,8 @@ public final class MainActivity extends Activity {
         if(aNote)foot.addView(tap("\uD83C\uDFA4","Record audio",20,MUTED,v->record()));
         // The camera beside the clip: a photo kept with this note, or with this folder (decision 123).
         foot.addView(heavy("\uD83D\uDCF7","Take a photo",20,MUTED,v->takePhotoHere()));
-        foot.addView(heavy("\uD83D\uDCCE","Attach a file",20,MUTED,v->attach()));
+        // On a note the clip also puts a picture where the cursor is (decision 353): its menu, Picture here first.
+        foot.addView(heavy("\uD83D\uDCCE","Attach a file",20,MUTED,this::clip));
         strip.addView(foot,new LinearLayout.LayoutParams(-1,-2));
         filesFoot=foot;recordingBar=null;
         if(aNote)strip.addView(recordingBar());
@@ -4411,7 +4997,11 @@ public final class MainActivity extends Activity {
     void menuFor(View anchor,NoteStore.Branch thing){menuFor(anchor,thing,true,false);}
 
     /** A thing held down: its own menu, the same as a right-click on it on the PC, without the app's rows (decision 43). */
-    void heldFor(View anchor,NoteStore.Branch thing){menuFor(anchor,thing,false,false);}
+    void heldFor(View anchor,NoteStore.Branch thing) {
+        // One of the bin's, in its card: Put back or Delete for good, as a tap offers; moved on, it is carried out (decision 369).
+        if(home!=null&&home.inBinCard(anchor)){awaySheet(anchor,thing,true);return;}
+        menuFor(anchor,thing,false,false);
+    }
 
     /**
      * The empty room of Home or of a card held down, as a right-click there on the PC: what + makes there first, then the
@@ -4626,9 +5216,6 @@ public final class MainActivity extends Activity {
         sheet.ladder(here);
         sheet.palette(here);
         sheet.tones(here);
-        sheet.lines(here);
-        // Its look after its colour, as on the PC: Icon…, and Remove the picture while it wears one (decision 33).
-        picker().rows(sheet,here);
         sheet.line();
 
         // First, because a thing you did not mean is looked for straight away and not hunted for. And
@@ -4646,6 +5233,10 @@ public final class MainActivity extends Activity {
                 :here.kind==NoteStore.Branch.Kind.LIBRARY?"Home"
                 :here.kind==NoteStore.Branch.Kind.DROPS?"Drop box"
                 :here.kind==NoteStore.Branch.Kind.BIN?"Bin":"Here");
+        // Its writing lines and its icon first under its own heading, not among the size and colour above (the owner,
+        // 2026-11-16: "Ligne d'écriture and Icône should be uder Cette note in the menu"); Remove the picture while it wears one.
+        sheet.lines(here);
+        picker().rows(sheet,here);
         // In Recent: taken out of it, at the top of the thing's own rows (the owner, 2026-10-11; decision 154).
         if(!room&&shelves&&homeScreen().folder.inRecent()&&(here.kind==NoteStore.Branch.Kind.PAGE||here.kind==NoteStore.Branch.Kind.COLLECTION))
             sheet.row("Remove from Recent",()->background.submit(()->{store.outOfRecent(here.id);return null;},done->{refresh();toast("Removed from Recent");},e->alert("Could not change that. Nothing was changed.")));
@@ -4675,6 +5266,8 @@ public final class MainActivity extends Activity {
         else if(here.kind==NoteStore.Branch.Kind.ARCHIVE||here.kind==NoteStore.Branch.Kind.BIN||Grid.place(here.kind)) {
             // Temp's own setting: how long what is let go on it stays (decision 79).
             if(here.kind==NoteStore.Branch.Kind.TEMP)tempRows(sheet);
+            // Shared with me's own: where what people share arrives, as Settings' Sharing says it (the owner, 2026-12-01).
+            if(here.kind==NoteStore.Branch.Kind.SHARED){View to=sharedToRow(store.collections());to.setPadding(dp(20),dp(4),dp(20),dp(4));sheet.body().addView(to);}
             // Off Home, from its own menu: then it is in ⋮ (decision 78), and Home's menu brings it back.
             if((Grid.tool(here.kind)||here.kind==NoteStore.Branch.Kind.SHARED)&&shelves)sheet.row("Hide from Home",()->setOnHome(here.id,false));
             // A place is not a thing: it cannot be renamed, moved, shared or put away, only emptied. The archive has nothing
@@ -4704,6 +5297,9 @@ public final class MainActivity extends Activity {
             // collection that is not inside it (docs/HOME.md, decision 14). A collection on the top level had
             // nowhere to go when there were three levels, and so had no row.
             sheet.row("Move to…",()->{carrying=here;browse();});
+            // A note among the place's notes and files, ticked with others and copied together (decision 366), as a file has it.
+            if(here.kind==NoteStore.Branch.Kind.PAGE&&homeScreen().placeShown()!=Several.Place.NONE)
+                sheet.row("Choose several…",()->homeScreen().chooseSeveral(homeScreen().placeShown(),homeScreen().folder.id(),here));
             // A note to somebody in a chat, as a .md file (decision 321), as a file has it beside Copy (decision 318).
             if(here.kind==NoteStore.Branch.Kind.PAGE)sheet.row(Parlons.SEND,()->sendNoteWithParlons(here));
             // One row. There were three - Share, Shared with, Sync now - and each opened a different
@@ -5296,10 +5892,14 @@ public final class MainActivity extends Activity {
 
         LinearLayout body(){return body;}
 
+        /** Told once when the menu goes, however it goes: a chosen picture's outline is taken off (decision 353). */
+        Runnable closed;
+
         void close() {
             if(showing==this)showing=null;
             if(scrim.getParent()!=null)stage.removeView(scrim);
             if(painted){painted=false;if(shelves)refresh();}
+            if(closed!=null){Runnable once=closed;closed=null;once.run();}
         }
 
         void repaint() {
@@ -5354,7 +5954,9 @@ public final class MainActivity extends Activity {
 
         /** The same row, once there turns out to be something behind it. */
         void wakeRow(TextView row,String words,Runnable does) {
-            row.setText(words);row.setTextColor(INK);
+            // Said in the language in use, with the symbol of the words it now says: "Remove from favourites" and "Remove from
+            // the dock" stayed English, set here after the row was made (the owner, 2026-11-16).
+            row.setText(Say.t(words));row.setTextColor(INK);symbol(row,words);
             row.setBackgroundResource(touchFeedback());
             row.setOnClickListener(v->{close();does.run();});
         }
@@ -5378,7 +5980,13 @@ public final class MainActivity extends Activity {
         void lines(final NoteStore.Branch thing) {
             if(thing==null||thing.kind!=NoteStore.Branch.Kind.PAGE)return;
             final boolean open=!shelves&&active!=null&&active.id.equals(thing.id);
-            if(open){toggle("Writing lines",active.lines,on->lineNote(thing,on));return;}
+            if(open) {
+                toggle("Writing lines",tabLined(),on->lineNote(thing,on));
+                // Its line numbers beside its lines, and the date and time where the cursor is (Numbering; the owner, 2026-12-01).
+                toggle("Line numbers",tabNumbered(),MainActivity.this::numberTab);
+                if(!readOnly)row("Insert the date and time",MainActivity.this::insertNow);
+                return;
+            }
             final LinearLayout holder=column();body.addView(holder,new LinearLayout.LayoutParams(-1,-2));
             final String id=thing.id;
             background.submit(()->store.linedOf(id),on->{View row=switchRow("Writing lines",(Boolean)on,now->lineNote(thing,now));row.setPadding(dp(20),dp(4),dp(20),dp(4));holder.addView(row);},e->{});
@@ -5390,7 +5998,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             final boolean open=!shelves&&active!=null&&active.id.equals(thing.id);
-            final int[] own={open?active.rung:Reading.NONE};
+            final int[] own={open?tabRung():Reading.NONE};
             body.addView(ladderRow(()->Reading.of(own[0],step(textSize)),rung->{own[0]=rung;sizeNote(thing,rung);repaintMarks();},marks),
                 new LinearLayout.LayoutParams(-1,-2));
             LinearLayout same=new LinearLayout(MainActivity.this);
@@ -6276,8 +6884,14 @@ public final class MainActivity extends Activity {
                 found.removeAllViews();
                 // Only where the screen would otherwise be blank. A list that has just told you what it
                 // found does not need a line underneath counting it.
-                none.setText(hits.isEmpty()?Say.t("Nothing found."):"");
+                // Settings that answer the words too (decision 367), after the notes: each opens Settings on its section.
+                final List<String> settings=SettingsFind.found(term,SettingsFind.PHONE);
+                none.setText(hits.isEmpty()&&settings.isEmpty()?Say.t("Nothing found."):"");
                 for(final NoteStore.Branch hit:hits)found.addView(hitRow(hit,box));
+                for(final String section:settings) {
+                    final String line=SettingsFind.line(section);
+                    found.addView(row(line,"",()->{box.dismiss();settings(SettingsFind.WHOLE.equals(section)?null:Say.t(section));}));
+                }
             },e->none.setText(READ_FAILED));
         };
         atHand(found,box);
@@ -6316,7 +6930,7 @@ public final class MainActivity extends Activity {
     void findInPage(final String note,final String term) {
         final long until=System.currentTimeMillis()+4000;
         handler.postDelayed(new Runnable(){public void run(){
-            if(page==null||active==null||!note.equals(active.id)||page.length()==0){if(System.currentTimeMillis()<until)handler.postDelayed(this,80);return;}
+            if(page==null||active==null||!note.equals(active.id)||page.length()==0&&(boxLayer==null||!boxLayer.active())){if(System.currentTimeMillis()<until)handler.postDelayed(this,80);return;}
             openFind(term,false);
         }},80);
     }
@@ -6353,13 +6967,18 @@ public final class MainActivity extends Activity {
         final TextView count=label("",QUIET,MUTED);bar.addView(count);
         final List<int[]> at=new ArrayList<>();final int[] now={-1};
         final List<Object> marks=new ArrayList<>();
-        final Runnable unmark=()->{if(page!=null)for(Object one:marks)page.getText().removeSpan(one);marks.clear();};
+        final Runnable unmark=()->{if(page!=null)for(Object one:marks)page.getText().removeSpan(one);marks.clear();if(boxLayer!=null)boxLayer.unmark();};
         final Runnable show=()->{
             unmark.run();if(page==null)return;
-            for(int i=0;i<at.size();i++){int[] one=at.get(i);if(one[1]>page.length())continue;
+            // A match in a box (decision 352) is {from, to, box}: marked in its box, and the one in hand puts the cursor there.
+            List<int[]> inBoxes=new ArrayList<>();int boxInHand=-1;
+            for(int i=0;i<at.size();i++){int[] one=at.get(i);
+                if(one.length==3){if(i==now[0])boxInHand=inBoxes.size();inBoxes.add(new int[]{one[2],one[0],one[1]});continue;}
+                if(one[1]>page.length())continue;
                 Object mark=new android.text.style.BackgroundColorSpan(i==now[0]?0xFFFFAA3C:0xFFFFE082);
                 page.getText().setSpan(mark,one[0],one[1],android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);marks.add(mark);}
-            if(now[0]>=0&&at.get(now[0])[1]<=page.length())page.bringPointIntoView(at.get(now[0])[0]);
+            if(boxLayer!=null&&!inBoxes.isEmpty())boxLayer.mark(inBoxes,boxInHand,0xFFFFAA3C,0xFFFFE082);
+            if(now[0]>=0&&at.get(now[0]).length==2&&at.get(now[0])[1]<=page.length())page.bringPointIntoView(at.get(now[0])[0]);
             count.setText(at.isEmpty()?(words.getText().toString().trim().isEmpty()?"":Say.t("Not found")):Say.t("{0} of {1}",String.valueOf(now[0]+1),String.valueOf(at.size())));
         };
         final Runnable look=()->{
@@ -6367,6 +6986,8 @@ public final class MainActivity extends Activity {
             String text=page==null?"":page.getText().toString().toLowerCase(java.util.Locale.ROOT),
                 wanted=words.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
             if(!wanted.isEmpty())for(int from=text.indexOf(wanted);from>=0;from=text.indexOf(wanted,from+wanted.length()))at.add(new int[]{from,from+wanted.length()});
+            // Then the boxes' words, which come after the page's in the tab's text.
+            if(boxLayer!=null&&!wanted.isEmpty())for(int[] one:boxLayer.find(wanted))at.add(new int[]{one[1],one[2],one[0]});
             if(!at.isEmpty())now[0]=0;
             show.run();
         };
@@ -6471,7 +7092,7 @@ public final class MainActivity extends Activity {
     private void goTo(NoteStore.Branch thing) {
         // A file opens in whatever opens it, and is no longer new.
         // New, from the New list: what it is and what to do with it first, not opened (the owner, 2026-10-16).
-        if(thing.kind==NoteStore.Branch.Kind.FILE){if(thing.fresh)homeScreen().fileMenu(getWindow().getDecorView(),thing);else homeScreen().openFile(thing);return;}
+        if(thing.kind==NoteStore.Branch.Kind.FILE){if(thing.fresh)homeScreen().fileMenu(getWindow().getDecorView(),thing);else homeScreen().tapFile(thing);return;}
         // Found from Home, a note goes back to Home as it was; a collection opens as its pop-up over it.
         boolean onHome=home!=null&&home.showing();
         if(thing.kind==NoteStore.Branch.Kind.PAGE){if(onHome)home.openNote(thing.id);else open(thing.id);return;}
@@ -6530,11 +7151,28 @@ public final class MainActivity extends Activity {
         return row;
     }
 
+    /**
+     * Put back out of the archive or the bin, and said in a small box with a link to it (the owner, 2026-12-01: "restoring
+     * from the bin shows a window with a link to the item"; decision 370): where it is back, and its name, which opens it. A
+     * file kept with a folder or a note opens that, where the file is to be seen.
+     */
+    void putBack(final NoteStore.Branch thing) {
+        background.submit(()->{store.restore(thing.kind,thing.id);return new NoteStore.Branch[]{store.holder(thing.kind,thing.id)};},found->{
+            final NoteStore.Branch in=found[0];
+            refresh();
+            LinearLayout body=inside();
+            body.addView(spaced(label(PutBack.said(in==null?null:in.name),READING,INK)));
+            final AlertDialog[] box={null};
+            body.addView(row(thing.name,"",()->{box[0].dismiss();goTo(thing.kind==NoteStore.Branch.Kind.FILE&&in!=null?in:thing);}));
+            box[0]=new Box().setTitle("Put back").setView(body).setPositiveButton("Close",null).create();
+            box[0].show();
+        },e->alert("Could not put that back. Nothing was changed."));
+    }
+
     /** A row in the archive or the bin: where it can go from here, and nothing else. */
     void awaySheet(View anchor,NoteStore.Branch thing,boolean bin) {
         Sheet sheet=new Sheet();
-        sheet.row("Put back",()->background.submit(()->{store.restore(thing.kind,thing.id);return null;},
-            done->{toast("Put back");refresh();},e->alert("Could not put that back. Nothing was changed.")));
+        sheet.row("Put back",()->putBack(thing));
         if(bin)sheet.row("Delete for good…",()->askErase(thing));
         else sheet.row("Move to the bin",()->background.submit(()->{
                 store.putAway(thing.kind,thing.id,false,false);store.putAway(thing.kind,thing.id,true,true);return null;},
@@ -7523,7 +8161,8 @@ public final class MainActivity extends Activity {
             if(said!=null&&said.toString().trim().length()>0)words=true;
         }
         if(Attachment.pasted(false,words,pictures&&!files.isEmpty())!=Attachment.Pasted.PICTURE)return content;
-        keepDropped(files);
+        // On a note's page, where the cursor is, as well as among its files (decision 353).
+        picturesHere(files,new ArrayList<>());
         return null;
     }
 
@@ -8171,7 +8810,8 @@ public final class MainActivity extends Activity {
     /** @param chosen the thing whose Share box the code was scanned from, chosen for them on the path already; null for none */
     private void readPairing(String said,boolean scanned,boolean outside,Runnable then,final NoteStore.Branch chosen) {
         final Pairing.Said them;
-        try{them=Pairing.read(said);}catch(IllegalArgumentException e){alert(e.getMessage());return;}
+        // Refused, it says what to do next, not only what is wrong with the line (decision 354).
+        try{them=Pairing.read(said);}catch(IllegalArgumentException e){alert(Pairing.nextStep(e));return;}
         // Scanned or pasted, in here or from outside, the one path (decision 258): what it is, a group, what to share, done.
         // Nothing is kept before its last button, so a camera that opened the app on its own account keeps nothing unasked.
         if(scanned){new JoiningBox(this,them,"",then,chosen).open();return;}
@@ -8179,7 +8819,7 @@ public final class MainActivity extends Activity {
         // for six digits the other phone never showed was a dead end). What a paste cannot prove, that nothing changed it
         // on the way, is said on the path's first step, with the six digits both phones show for each other.
         background.submit(()->Envelope.code(keys().signing().getPublic(),Keys.publicKey(them.signing)),
-            digits->new JoiningBox(this,them,digits,then,chosen).open(),e->alert("That line's keys could not be read. Nothing was saved."));
+            digits->new JoiningBox(this,them,digits,then,chosen).open(),e->alert(Pairing.nextStep(e)));
     }
 
     /** The strip that is waiting for what somebody offered to arrive, put away by the arriving. */
@@ -8285,7 +8925,8 @@ public final class MainActivity extends Activity {
             busySay(job,Say.t("Waiting for {0} to send it\u2026",said.name));
             awaiting=job;
             handler.removeCallbacks(notYet);handler.postDelayed(notYet,120_000);
-        },e->{busyDone(job,null);ended.accept(Say.t("Could not save that device. Nothing was changed."),null);});
+        // The next step first, as the scanner's own failure says it (decision 354).
+        },e->{busyDone(job,null);ended.accept(Say.t("Open Mininotes on {0}, on the same Wi-Fi as this phone, then scan the code again: the pairing did not finish. Nothing was changed.",said.name),null);});
     }
 
     /** What this phone calls itself when it introduces itself, and what the other end will list it as. */
@@ -10603,6 +11244,10 @@ public final class MainActivity extends Activity {
         background.submit(()->store.history(),got->{
             LinearLayout body=inside();final AlertDialog[] shown={null};
             if(got.isEmpty())body.addView(label("Nothing here yet.",READING,MUTED));
+            // How long what went from here waited, most and longest, above the lines (decision 355); nothing until it can be said.
+            List<History.Line> all=new ArrayList<>();for(NoteStore.HistoryShown one:got)all.add(one.line());
+            String waits=History.summary(all);
+            if(!waits.isEmpty())body.addView(label(waits,QUIET,MUTED));
             long now=System.currentTimeMillis();java.time.ZoneId zone=java.time.ZoneId.systemDefault();String day=null;
             // Which relays are the owner's, so a line says "your relay" or "a public relay" (decision 322).
             List<String> own=Node.ownRelays(this);
@@ -10612,7 +11257,8 @@ public final class MainActivity extends Activity {
                 if(!under.equals(day)){day=under;TextView head=label(under,QUIET,MUTED);head.setPadding(0,dp(12),0,dp(2));body.addView(head);}
                 Runnable go=line.kind()==History.Kind.BACK?null:()->{if(shown[0]!=null)shown[0].dismiss();
                     goTo(new NoteStore.Branch(line.kind().file()?NoteStore.Branch.Kind.FILE:NoteStore.Branch.Kind.PAGE,line.thing(),"",one.title(),"",0,0,false));};
-                body.addView(row(History.said(line.kind(),one.title(),one.who(),line.road(),own),History.time(line.at(),zone),go));
+                // Its time, and how long it waited where that says anything (decision 355).
+                body.addView(row(History.said(line.kind(),one.title(),one.who(),line.road(),own),History.beside(line,zone),go));
             }
             shown[0]=new Box().setTitle("History").setView(scrolling(body)).create();
             shown[0].show();
@@ -11395,6 +12041,7 @@ public final class MainActivity extends Activity {
      * (decision 123). Nothing is kept if the photo is not taken.
      */
     private void takePhoto(NoteStore.Branch.Kind kind,String id) {
+        attachingIntoText=false;
         if(id==null||id.isEmpty()){toast("There is nothing here to keep a photo with.");attachingPlace=null;return;}
         attachingTo=kind;attachingToId=id;
         String name="Photo "+new java.text.SimpleDateFormat("yyyy-MM-dd HHmm",java.util.Locale.US).format(new java.util.Date())+".jpg";
@@ -11416,11 +12063,138 @@ public final class MainActivity extends Activity {
     static final String MANY_FILES="To pick several, hold the first one, then tap the others";
 
     /** The same, for a thing named outright: a collection's Add a file…, from its menu wherever it is opened. */
-    private void attach(NoteStore.Branch.Kind kind,String id){attach(kind,id,"*/*");}
+    private void attach(NoteStore.Branch.Kind kind,String id){attachBox(kind,id);}
+
+    /**
+     * Attach a file's box (the owner, 2026-12-01: "Joindre un fichier: From the clipboard, and a search bar"; settled
+     * 2026-12-04; decision 363), as the PC's: a search bar over the files already kept in Mininotes, with any note or folder,
+     * to keep one here as well; From the clipboard, which takes whatever was copied, a file, a picture, or words as a text
+     * file; and the one button, this phone's own picker. A file found is kept as a copy: the one it came from stays where it is.
+     */
+    private void attachBox(final NoteStore.Branch.Kind kind,final String id) {
+        if(id==null||id.isEmpty()){toast("There is nothing here to keep a file with.");return;}
+        LinearLayout body=inside();
+        final EditText word=field("Find a file kept in Mininotes",80);body.addView(word);
+        final LinearLayout found=column();body.addView(found);
+        final AlertDialog[] box={null};
+        body.addView(tapRow("From the clipboard",()->{if(attachCopied(kind,id))box[0].dismiss();}));
+        box[0]=new Box().setTitle(kind==NoteStore.Branch.Kind.PAGE?"Attach a file":"Add a file").setView(scrolling(body))
+            .setNegativeButton("Cancel",null).setPositiveButton("From this phone…",(d,w)->attach(kind,id,"*/*")).create();
+        final Runnable look=()->{
+            final String term=word.getText().toString().trim();
+            if(!SearchTerm.enough(term)){found.removeAllViews();return;}
+            background.submit(()->{List<NoteStore.Branch> files=new ArrayList<>();
+                // Not this thing's own files: it keeps them already.
+                for(NoteStore.Branch one:store.lookingEverywhere(term))if(one.kind==NoteStore.Branch.Kind.FILE&&!id.equals(one.parent))files.add(one);
+                return files;},hits->{
+                if(!box[0].isShowing()||!word.getText().toString().trim().equals(term))return;
+                found.removeAllViews();
+                for(final NoteStore.Branch one:hits)found.addView(row(one.name,one.detail,()->{box[0].dismiss();
+                    attachingIntoText=false;keepFiles(kind,id,java.util.Collections.singletonList(Lending.of(one.id)),new ArrayList<String>());}));
+                if(hits.isEmpty())found.addView(spaced(label(Say.t("Nothing found for “{0}”.",term),READING,MUTED)));
+            },e->{found.removeAllViews();found.addView(spaced(label(READ_FAILED,READING,WARN)));});
+        };
+        word.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){}
+            public void afterTextChanged(android.text.Editable e){word.removeCallbacks(look);word.postDelayed(look,200);}});
+        box[0].show();
+    }
+
+    /**
+     * From the clipboard: what was copied kept here, files and pictures as another app lends them, words as a text file named
+     * by their first line (Attachment.copied). False where there is nothing to take, said, with the box left open.
+     */
+    private boolean attachCopied(NoteStore.Branch.Kind kind,String id){return attachCopied(kind,id,null);}
+
+    /**
+     * Paste, in the + of Home, a folder or a place (the owner, 2026-12-04: "Copy, then paste into another folder or note in
+     * Mininotes, and into other apps"; decision 366): what was copied is kept there, as From the clipboard keeps it with a
+     * note, and a note copied in Mininotes is a note again, a copy of its own.
+     */
+    void pasteInto(final String where) {
+        final String place=takesNew(where)?where:null,folder=place!=null||NoteStore.home(where)?Things.HOME:where;
+        background.submit(()->Things.HOME.equals(folder)?Boolean.TRUE:store.mayWriteIn(NoteStore.Branch.Kind.COLLECTION,folder),may->{
+            if(Boolean.FALSE.equals(may)){alert("This folder is read only here. Ask whoever shared it to let you write in it.");return;}
+            attachCopied(NoteStore.Branch.Kind.COLLECTION,folder,place);
+        },e->alert(READ_FAILED));
+    }
+
+    /** Notes copied in Mininotes, pasted in a folder: each a note of its own there (NoteStore.copyNote), sent to whoever has the folder. */
+    private void pasteNotes(final List<String> notes,final String folder,final String place) {
+        background.submit(()->{
+            List<String> made=new ArrayList<>();
+            for(String one:notes){String copy=store.copyNote(one,folder);if(copy==null)continue;made.add(copy);if(place!=null)intoPlaceNow(NoteStore.Branch.Kind.PAGE,copy,place);}
+            return made;
+        },made->{
+            if(made.isEmpty()){alert("That note is not here any more. Nothing was added.");return;}
+            toast(made.size()==1?"Note pasted":Say.t("{0} notes pasted",String.valueOf(made.size())));
+            refresh();
+            if(!Things.HOME.equals(folder))network.submit(()->{for(String one:made)Post.changed(this,store,keys(),NoteStore.Branch.Kind.PAGE,one);return null;},done->refreshOwed(),e->{});
+        },e->alert("Could not paste that. Nothing was changed."));
+    }
+
+    /**
+     * Several notes and files on the clipboard at once (Choose several…'s Copy; decision 366), one item each, in the order
+     * ticked: a file lent as Copy lends it, a note as its Markdown file, so another app pastes files, and Mininotes' own
+     * Paste knows a note for a note.
+     */
+    void copyThings(List<NoteStore.Held> files,List<NoteStore.Branch> notes) {
+        if(notes.isEmpty()){copyFiles(files);return;}
+        try {
+            ClipData clip=null;
+            List<Uri> all=new ArrayList<>();
+            for(NoteStore.Held one:files)all.add(Lending.of(one.id));
+            for(NoteStore.Branch one:notes)all.add(Lending.ofNote(one.id));
+            String first=!files.isEmpty()?files.get(0).name:notes.get(0).name;
+            for(Uri at:all){if(clip==null)clip=ClipData.newUri(getContentResolver(),first,at);else clip.addItem(new ClipData.Item(at));}
+            ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(clip);
+            toast(all.size()==1?"Copied":Say.t("{0} copied",String.valueOf(all.size())));
+        } catch(Exception e){alert("Could not copy that.");}
+    }
+
+    /** @param place where it is pasted from a place's + (Temp): what is kept is put in the place too; null elsewhere */
+    private boolean attachCopied(final NoteStore.Branch.Kind kind,final String id,final String place) {
+        List<Uri> lent=new ArrayList<>();String words=null;
+        try {
+            ClipboardManager board=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            ClipData clip=board==null?null:board.getPrimaryClip();
+            for(int at=0;clip!=null&&at<clip.getItemCount();at++) {
+                ClipData.Item one=clip.getItemAt(at);
+                if(one.getUri()!=null&&!lent.contains(one.getUri()))lent.add(one.getUri());
+                else if(words==null&&one.getText()!=null)words=one.getText().toString();
+            }
+        } catch(RuntimeException unreadable){toast("The clipboard could not be read");return false;}
+        attachingIntoText=false;
+        // In a folder or on Home, a note copied in Mininotes is a note again; with a note, it is kept as its Markdown file.
+        final List<String> notes=new ArrayList<>();
+        if(kind!=NoteStore.Branch.Kind.PAGE)for(java.util.Iterator<Uri> each=lent.iterator();each.hasNext();){String note=Lending.noteOf(each.next());if(note!=null){notes.add(note);each.remove();}}
+        if(!notes.isEmpty()){pasteNotes(notes,id,place);if(lent.isEmpty())return true;}
+        final Consumer<List<String>> placed=place==null?null:ids->{for(String one:ids)intoPlaceNow(NoteStore.Branch.Kind.FILE,one,place);};
+        switch(Attachment.copied(!lent.isEmpty(),false,words!=null&&!words.trim().isEmpty())) {
+            case FILES:keepFiles(kind,id,lent,new ArrayList<String>(),placed);return true;
+            case WORDS:
+                // Written once in the cache under its name, kept as any file is, and the cache copy gone once it is in.
+                try {
+                    File dir=new File(getCacheDir(),"copied");
+                    if(!dir.isDirectory()&&!dir.mkdirs())throw new java.io.IOException();
+                    final File text=new File(dir,Attachment.wordsName(words));
+                    try(OutputStream out=new FileOutputStream(text)){out.write(words.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+                    afterKeep=()->{
+                        //noinspection ResultOfMethodCallIgnored
+                        text.delete();
+                    };
+                    keepFiles(kind,id,java.util.Collections.singletonList(Uri.fromFile(text)),new ArrayList<String>(),placed);
+                    return true;
+                } catch(java.io.IOException e){toast("The clipboard could not be read");return false;}
+            default:toast("Nothing on the clipboard: copy a file, a picture or some text first");return false;
+        }
+    }
     /** Add photos…, on an album (decision 217): the phone's own picker, pictures only, several at once, kept in the folder. */
     void addPhotos(String where){attachingPlace=null;attach(NoteStore.Branch.Kind.COLLECTION,where,"image/*");}
     /** @param type what the picker offers: anything, or pictures only */
     private void attach(NoteStore.Branch.Kind kind,String id,String type) {
+        attachingIntoText=false;
         if(id==null||id.isEmpty()){toast("There is nothing here to keep a file with.");return;}
         // Which thing it is kept with is settled now, not when the picker comes back: by then the reader
         // may have walked somewhere else, and a file landing on the wrong thing is worse than none.
@@ -11470,16 +12244,22 @@ public final class MainActivity extends Activity {
      *               them in the cell they were let go in (docs/HOME.md, decision 39) - or null
      */
     void keepFiles(final NoteStore.Branch.Kind kind,final String what,final List<Uri> from,final List<String> refused,final Consumer<List<String>> placed) {
+        keepFiles(kind,what,from,refused,placed,null);
+    }
+
+    /** @param then what to do on the interface thread with the files kept, once they are in (a picture put in the writing), or null */
+    private void keepFiles(final NoteStore.Branch.Kind kind,final String what,final List<Uri> from,final List<String> refused,final Consumer<List<String>> placed,
+                           final Consumer<List<NoteStore.Held>> then) {
         if(what==null||what.isEmpty()||(from.isEmpty()&&refused.isEmpty())){ranAfter();return;}
         final int job=from.isEmpty()?0:busy(Given.adding(from.size()));
         background.submit(()->{
             List<String> turned=new ArrayList<>(refused),ids=new ArrayList<>();String only=null;int kept=0;
-            List<Uri> big=new ArrayList<>();
-            for(Uri one:from)try{NoteStore.Held held=keepOne(kind,what,one);only=held.name;ids.add(held.id);kept++;}catch(Refused no){turned.add(no.getMessage());if(no.big)big.add(one);}
+            List<Uri> big=new ArrayList<>();List<NoteStore.Held> keptOnes=new ArrayList<>();
+            for(Uri one:from)try{NoteStore.Held held=keepOne(kind,what,one);only=held.name;ids.add(held.id);keptOnes.add(held);kept++;}catch(Refused no){turned.add(no.getMessage());if(no.big)big.add(one);}
             // Kept they are, whatever placing them says: failing, they stand in the first free cells.
             if(placed!=null&&!ids.isEmpty())try{placed.accept(ids);}catch(RuntimeException unplaced){/* kept, in the first free cells */}
             ranAfter();
-            return new Object[]{kept,only,turned,big};
+            return new Object[]{kept,only,turned,big,keptOnes};
         },done->{
             int kept=(Integer)done[0];
             @SuppressWarnings("unchecked") List<String> turned=(List<String>)done[2];
@@ -11487,6 +12267,8 @@ public final class MainActivity extends Activity {
             if(job!=0)busyDone(job,Given.added(kept,(String)done[1],turned.size()));
             // On Home a file kept with Home or a collection is one of its icons, so Home is drawn again with it.
             if(kept>0){showFiles();filesChanged(kind,what);if(shelves)refresh();}
+            @SuppressWarnings("unchecked") List<NoteStore.Held> keptOnes=(List<NoteStore.Held>)done[4];
+            if(kept>0&&then!=null)then.accept(keptOnes);
             // Too big to keep, not too big to send: the way to send it, as the PC's box has (the owner, 2026-11-07: "present
             // the solution instead of presenting the problem"; decision 327).
             if(!big.isEmpty())new Box().setTitle("Send it straight to a device")
@@ -11600,6 +12382,16 @@ public final class MainActivity extends Activity {
             java.util.Map<String,TabFiles.Group<NoteStore.Held>> heads=new java.util.HashMap<>();
             if(headed)for(TabFiles.Group<NoteStore.Held> group:groups)heads.put(group.files.get(0).id,group);
             List<NoteStore.Held> inOrder=TabFiles.ordered(groups);inOrder.addAll(borrowed);
+            // Pictures in the writing (decision 353): the note's own picture files are the ones its page draws, and the strip
+            // marks those its text holds.
+            java.util.Set<String> inText=body.isEmpty()?java.util.Collections.emptySet():PicturePage.inText(body);
+            if(pictures!=null&&kind==NoteStore.Branch.Kind.PAGE&&isOpen(kind,what)) {
+                java.util.Set<String> drawn=new java.util.HashSet<>();
+                for(NoteStore.Held file:own)if(picture(file))drawn.add(file.id);
+                pictures.files(drawn);
+                // A box holding one of them is drawn as that picture from now on (decision 375).
+                if(boxLayer!=null)boxLayer.again();
+            }
             String going=null;boolean stillPlaying=false;
             for(NoteStore.Held file:inOrder) {
                 TabFiles.Group<NoteStore.Held> head=heads.get(file.id);
@@ -11613,7 +12405,8 @@ public final class MainActivity extends Activity {
                 Long length=lengths.get(file.id);
                 // Borrowed is kept with something else: by its id, since a collection's own files and those of the
                 // collection it sits in are both a collection's, and the kind alone no longer tells them apart.
-                attached.addView(chip(file,file.held!=kind||!what.equals(file.note),faces.get(file.id),state,length==null?-1:length,stamped.get(file.id)));
+                boolean borrowedOne=file.held!=kind||!what.equals(file.note);
+                attached.addView(chip(file,borrowedOne,faces.get(file.id),state,length==null?-1:length,stamped.get(file.id),!borrowedOne&&inText.contains(file.id)));
                 if(file.id.equals(playingId))stillPlaying=true;
             }
             filesTabsShown=tabKeys(body);
@@ -11755,7 +12548,8 @@ public final class MainActivity extends Activity {
     /** The attachments drawn again as they stand: a stamp sent, landed or found shows on its file's card (decision 224). */
     void filesAgain(){showFiles();}
 
-    private View chip(final NoteStore.Held file,final boolean fromAbove,final android.graphics.Bitmap face,final String going,final long length,final NoteStore.StampRow stamp) {
+    /** @param inText whether the note's writing holds this picture (decision 353): said under its size, "in the text" */
+    private View chip(final NoteStore.Held file,final boolean fromAbove,final android.graphics.Bitmap face,final String going,final long length,final NoteStore.StampRow stamp,final boolean inText) {
         LinearLayout chip=column();
         chip.setPadding(dp(8),dp(8),dp(4),dp(6));
         // What ▶ does, on a sound's card: its menu offers it wherever the card is held.
@@ -11804,6 +12598,7 @@ public final class MainActivity extends Activity {
         // Where it is, while it has not reached everybody the note is shared with: said small, in the accent,
         // and gone once it has.
         if(going!=null&&!going.isEmpty())words.addView(label(going,HEADING,ACCENT));
+        if(inText)words.addView(label("in the text",HEADING,MUTED));
         // Stamped on Minima: a small stamp before its name, saying how far, a tap on it opening the stamp's box (decision 224).
         if(stamp!=null) {
             View mark=new View(this);mark.setBackground(IconFace.symbol(this,"stamp",ACCENT));mark.setContentDescription(Integritas.noteLine(stamp,false));
@@ -11822,6 +12617,7 @@ public final class MainActivity extends Activity {
         chip.setContentDescription("Open "+file.name+", "+Attachment.size(file.bytes)
             +(stamp!=null?", "+Integritas.noteLine(stamp,false):"")
             +(fromAbove?", kept with a folder it is in":"")
+            +(inText?", "+Say.t("in the text"):"")
             +(going!=null&&!going.isEmpty()?", "+going.toLowerCase(java.util.Locale.ROOT):""));
         chip.setOnClickListener(v->openFile(file));
         chip.setOnLongClickListener(v->{fileMenu(v,file,play[0]);return true;});
@@ -12551,13 +13347,18 @@ public final class MainActivity extends Activity {
         // What the private screen asked Android's picker for (decision 111), whatever came back.
         if(request==PrivateScreen.ADD||request==PrivateScreen.SAVE){if(result!=RESULT_OK||data==null)privately.notPicked();else if(request==PrivateScreen.ADD)privately.picked(data);else privately.saved(data);return;}
         // The camera writes the picture itself and often comes back with no data. Kept only when a picture is there.
+        // Picture here (decision 353): what comes back goes in the writing too, at the cursor kept when it was asked for.
+        final boolean intoText=attachingIntoText&&(request==SHOT||request==ATTACH);final int intoCaret=attachingCaret;
+        if(request==SHOT||request==ATTACH)attachingIntoText=false;
+        final String intoNote=attachingToId;
+        final Consumer<List<NoteStore.Held>> inText=intoText?kept->picturesInto(intoNote,intoCaret,kept):null;
         if(request==SHOT) {
             Uri uri=Shot.of();
             revokeUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             final String place=attachingPlace;attachingPlace=null;
             if(result==RESULT_OK&&Shot.taken(this)&&attachingToId!=null&&!attachingToId.isEmpty()) {
                 afterKeep=()->Shot.clear(this);
-                keepFiles(attachingTo,attachingToId,java.util.Collections.singletonList(uri),new ArrayList<>(),ids->{if(place!=null)for(String one:ids)intoPlaceNow(NoteStore.Branch.Kind.FILE,one,place);});
+                keepFiles(attachingTo,attachingToId,java.util.Collections.singletonList(uri),new ArrayList<>(),ids->{if(place!=null)for(String one:ids)intoPlaceNow(NoteStore.Branch.Kind.FILE,one,place);},inText);
             } else Shot.clear(this);
             return;
         }
@@ -12570,7 +13371,7 @@ public final class MainActivity extends Activity {
         if(request==KEY_OPEN){keyFileRead(result==RESULT_OK&&data!=null?data.getData():null);return;}
         if(result!=RESULT_OK||data==null)return;
         if(request==ATTACH){final String place=attachingPlace;attachingPlace=null;
-            keepFiles(attachingTo,attachingToId,picked(data),new ArrayList<>(),place==null?null:ids->{for(String id:ids)intoPlaceNow(NoteStore.Branch.Kind.FILE,id,place);});return;}
+            keepFiles(attachingTo,attachingToId,picked(data),new ArrayList<>(),place==null?null:ids->{for(String id:ids)intoPlaceNow(NoteStore.Branch.Kind.FILE,id,place);},inText);return;}
         if(request==PICTURE){picker().pictured(data.getData());return;}
         if(request==SEND_FILES){chooseDevice(picked(data),new ArrayList<>());return;}
         if(request==SAVE_COPY&&data.getData()!=null){saveCopy(data.getData());return;}
@@ -12776,7 +13577,7 @@ public final class MainActivity extends Activity {
         save();background.flush(FLUSH_TIMEOUT);
         if(home!=null)home.keepViewport(state);
         if(active!=null&&!shelves) {
-            state.putString("note",active.id);
+            state.putString("note",active.id);state.putInt("tab",tab);
             // Where a note made from a place's + is going, if its first word has not put it there yet (decision 238). After
             // the flush, so a word written down on the way out has already put it there and nothing waits.
             String going=WaitingPlace.say(active.id,placeOnSave.get(active.id));
@@ -13204,6 +14005,9 @@ public final class MainActivity extends Activity {
         View note=primary(came.files.isEmpty()?"New note":"New note with it",()->{box[0].dismiss();handedDone();intoNewNote(came);});
         LinearLayout.LayoutParams noteAt=new LinearLayout.LayoutParams(-1,-2);noteAt.setMargins(0,dp(16),0,dp(8));
         body.addView(note,noteAt);
+        // Pictures shared while a note is open: into its writing, where the cursor is (decision 353).
+        if(came.filesOnly()&&"image".equals(kindOf(came))&&page!=null&&active!=null&&!shelves&&!readOnly)
+            body.addView(choice("image","Picture here","In the open note, where the cursor is",()->{box[0].dismiss();handedDone();picturesHere(came.files,came.refused);}));
         body.addView(choice("timer","Temp","To your devices, then gone by itself",()->{box[0].dismiss();handedDone();intoTemp(came);}));
         body.addView(choice("folder-open","Into a folder or a note","Any one you have, or a new one",()->{box[0].dismiss();
             List<Step> top=new ArrayList<>();top.add(new Step(NoteStore.Branch.Kind.LIBRARY,Sharing.EVERYTHING,"Home"));choosePlace(came,top);}));
@@ -13432,11 +14236,31 @@ public final class MainActivity extends Activity {
     /** Added to a note that is already there: the words at its end, the files with it. */
     private void intoNote(final String id,final Handed came) {
         final String words=Given.words(came.subject,came.text);
-        if(active!=null&&!shelves&&active.id.equals(id)&&page!=null){pour(came,words,false);return;}
+        if(active!=null&&!shelves&&active.id.equals(id)&&page!=null){intoTab(came,words);return;}
         background.submit(()->store.get(id),note->{
             if(note==null){alert("That note is not here any more. Nothing was added.");return;}
-            closeNote();write(note);pour(came,words,false);
+            closeNote();write(note);intoTab(came,words);
         },e->alert(READ_FAILED));
+    }
+
+    /**
+     * Which tab, asked where the note has more than one (the owner, 2026-12-01: "sharing a photo into a note with several
+     * tabs asks which tab"; decision 364): the note open behind the box, its tabs by name, the one open said so. The one
+     * tapped is opened, and what came goes in it: the words at its end, the files under it. Back, and nothing is added.
+     */
+    private void intoTab(final Handed came,final String words) {
+        if(page==null||active==null)return;
+        final List<String> tabs=TabFiles.asked(whole());
+        if(tabs.isEmpty()){pour(came,words,false);return;}
+        LinearLayout body=inside();
+        final AlertDialog[] box={null};
+        for(int i=0;i<tabs.size();i++) {
+            final int index=i;
+            body.addView(row(tabs.get(i),i==tab?"Open now":"",()->{box[0].dismiss();if(index!=tab)switchTab(index);pour(came,words,false);}));
+        }
+        box[0]=new Box().setTitle("Which tab?").setView(scrolling(body)).setNegativeButton("Cancel",(d,w)->toast("Nothing was added")).create();
+        box[0].setOnCancelListener(d->toast("Nothing was added"));
+        box[0].show();
     }
 
     /**
@@ -13565,7 +14389,7 @@ public final class MainActivity extends Activity {
                 split(said.text,who,tabNamed(said.text,tabName(),tab));
                 holdsTab();
                 // The reader stays on the words they were reading, and the cursor on the words it was in: see Pad.replace.
-                loading=true;page.replace(tabWords,tabPageWriters);loading=false;
+                putTab(true);
                 linkify();drawTabs();
             }
             // Words typed since the last writing are in the page and nowhere else, so it is written again.

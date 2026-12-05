@@ -76,10 +76,12 @@ final class DesktopFindBar extends JPanel {
 
     /** Gone, and its marks with it; the caret where the match in hand was. */
     void close() {
+        int[] hand=inBox()?found.get(at):null;
         clearMarks();found.clear();at=-1;
         setVisible(false);
         if(getParent()!=null){getParent().revalidate();getParent().repaint();}
-        page.requestFocusInWindow();
+        // Closed on a match in a box: the cursor goes into that box (decision 352).
+        if(hand!=null&&sheet!=null)sheet.show(hand[2],hand[0],hand[1],true);else page.requestFocusInWindow();
     }
 
     private boolean refreshing;
@@ -98,7 +100,18 @@ final class DesktopFindBar extends JPanel {
         String term=words.getText().trim().toLowerCase(Locale.ROOT);
         String text;
         try{text=page.getDocument().getText(0,page.getDocument().getLength()).toLowerCase(Locale.ROOT);}catch(Exception none){text="";}
-        if(!term.isEmpty())for(int from=text.indexOf(term);from>=0;from=text.indexOf(term,from+term.length()))found.add(new int[]{from,from+term.length()});
+        String whole=sheet==null?null:sheet.tabText();
+        String lower=whole==null?null:whole.toLowerCase(Locale.ROOT);
+        if(lower!=null&&lower.length()==whole.length()) {
+            // The tab has boxes (decision 352): looked for in its whole text, each match found on the page or in a box's words.
+            Boxes.Tab tab=Boxes.of(whole);
+            if(!term.isEmpty())for(int from=lower.indexOf(term);from>=0;from=lower.indexOf(term,from+term.length())) {
+                int to=from+term.length(),box=tab.boxAt(from);
+                if(box>=0){if(tab.boxAt(to)==box)found.add(new int[]{from-tab.boxes.get(box).from,to-tab.boxes.get(box).from,box});continue;}
+                int a=tab.pageOffset(from),b=tab.pageOffset(to);
+                if(a>=0&&b-a==to-from)found.add(new int[]{a,b,-1});
+            }
+        } else if(!term.isEmpty())for(int from=text.indexOf(term);from>=0;from=text.indexOf(term,from+term.length()))found.add(new int[]{from,from+term.length(),-1});
         at=found.isEmpty()?-1:0;
         if(!fromStart&&!found.isEmpty())for(int i=0;i<found.size();i++)if(found.get(i)[0]>=near){at=i;break;}
         mark(move);
@@ -143,9 +156,10 @@ final class DesktopFindBar extends JPanel {
     private void mark(boolean move) {
         clearMarks();
         Highlighter lights=page.getHighlighter();
-        for(int i=0;i<found.size();i++)try{marks.add(lights.addHighlight(found.get(i)[0],found.get(i)[1],i==at?HERE:ALL));}catch(Exception none){/* past the end */}
+        for(int i=0;i<found.size();i++)if(found.get(i)[2]<0)try{marks.add(lights.addHighlight(found.get(i)[0],found.get(i)[1],i==at?HERE:ALL));}catch(Exception none){/* past the end */}
         count.setText(found.isEmpty()?(words.getText().isBlank()?" ":Say.t("Not found")):Say.t("{0} of {1}",String.valueOf(at+1),String.valueOf(found.size())));
-        if(move&&at>=0)try {
+        if(move&&inBox()&&sheet!=null)sheet.show(found.get(at)[2],found.get(at)[0],found.get(at)[1],false);
+        else if(move&&at>=0)try {
             refreshing=true;
             page.setCaretPosition(found.get(at)[0]);
             Rectangle r=page.modelToView2D(found.get(at)[0]).getBounds();
@@ -155,6 +169,17 @@ final class DesktopFindBar extends JPanel {
         finally{refreshing=false;}
         revalidate();repaint();
     }
+
+    /** The open tab's boxes, where it has some (see DesktopSheet). */
+    interface Sheet {
+        /** The tab's words with its box lines, or null where it has no box. */
+        String tabText();
+        /** A match in the words of a box (counted among the boxes with words, in order): chosen there, and the cursor in it if asked. */
+        void show(int box,int from,int to,boolean focus);
+    }
+    Sheet sheet;
+    /** Whether the match in hand is in a box. */
+    private boolean inBox(){return at>=0&&at<found.size()&&found.get(at)[2]>=0;}
 
     private void clearMarks(){for(Object one:marks)page.getHighlighter().removeHighlight(one);marks.clear();}
 

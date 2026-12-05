@@ -74,6 +74,31 @@ final class FlushMarks extends BoxView {
         }
     }
 
+    /**
+     * Every line measured again: the pictures in the writing that can be drawn changed (a file came or went, a picture was
+     * read), and a line that was words is now a picture, or the other way (decision 353, see DesktopPictureLines).
+     */
+    static void again(JTextComponent component) {
+        View root = component.getUI().getRootView(component);
+        View flush = root.getViewCount() > 0 ? root.getView(0) : null;
+        if (flush instanceof FlushMarks marks)
+            for (int i = 0; i < marks.getViewCount(); i++) if (marks.getView(i) instanceof Line line) line.preferenceChanged(line, true, true);
+        component.revalidate();
+        component.repaint();
+    }
+
+    /**
+     * How many drawn rows one line of the note takes at a width when its first rows begin after a picture in a box beside
+     * them (decision 375, see DesktopSheet.flow), the line laid out so: the sheet reckons where every line begins down the
+     * page from these, top to bottom, before the page itself is laid out again. A picture in the writing takes its own rows.
+     */
+    static int rows(JTextComponent component, int index, int width, int margin, int count) {
+        View root = component.getUI().getRootView(component);
+        View flush = root.getViewCount() > 0 ? root.getView(0) : null;
+        if (!(flush instanceof FlushMarks marks) || index < 0 || index >= marks.getViewCount() || !(marks.getView(index) instanceof Line line)) return 1;
+        return line.rowsAt(Math.max(1, width), margin, count);
+    }
+
     /** The caret can sit at the very end, which is the end of the last line and not inside it. */
     @Override public Shape modelToView(int pos, Shape alloc, Position.Bias bias) throws BadLocationException {
         int n = getViewCount();
@@ -94,6 +119,16 @@ final class FlushMarks extends BoxView {
         private boolean fresh;
         private FontMetrics metrics;
         private Font measured;
+        /** The line read as a picture line (PictureLines), or null where it is words; drawn as one only where the note has its file. */
+        private PictureLines.Picture parsed;
+        /** How tall its picture was last laid out, to tell the page when that changes with the width. */
+        private int pictureHigh = -1;
+        /**
+         * The room its first rows leave at the left for a picture in a box beside them, and how many rows do (decision 375:
+         * "the text written in the note is moved around the picture"), as last laid out. The rows under the picture's foot
+         * begin at the paper's left again. Told by the sheet (Desktop.Paper.beside); 0 and 0 on any other line.
+         */
+        private int besideMargin, besideRows;
 
         Line(Element elem) { super(elem); }
 
@@ -114,6 +149,8 @@ final class FlushMarks extends BoxView {
             origin = start;
             text = now;
             fresh = true;
+            String bare = now.endsWith("\n") ? now.substring(0, now.length() - 1) : now;
+            parsed = bare.startsWith(PictureLines.OPEN) ? PictureLines.parse(bare) : null;
             rows = null;
             gone = new boolean[now.length()];
             // Every style's marks take nothing (decision 144): bold and italic as an underline's always did.
@@ -136,6 +173,33 @@ final class FlushMarks extends BoxView {
 
         private int lineHeight() { return Math.max(1, metrics().getHeight()); }
 
+        /**
+         * The picture this line is drawn as, or null where it is words (decision 353): a picture line whose file the note has
+         * and can show. Its words take no room and are not drawn; the page draws the picture over the room it takes.
+         */
+        private PictureLines.Picture picture() {
+            if (!(getContainer() instanceof Desktop.Paper paper) || paper.pictures == null) return null;
+            try { read(); }
+            catch (BadLocationException outside) { return null; }
+            return paper.pictures.shown(parsed);
+        }
+
+        private DesktopPictureLines pictures() { return ((Desktop.Paper) getContainer()).pictures; }
+
+        /** How tall a picture's line is: whole ruled lines, as many as the picture needs. */
+        private int pictureHeight(PictureLines.Picture p, int width) {
+            return pictures().rows(p, width > 1 ? width : 400, lineHeight()) * lineHeight();
+        }
+
+        /** Where a picture line's words end: before its line end, and before a carriage return there. */
+        private int wordsEnd() {
+            int end = Math.min(getEndOffset(), getDocument().getLength());
+            int rel = end - origin;
+            if (rel > 0 && rel <= text.length() && text.charAt(rel - 1) == '\n') { end--; rel--; }
+            if (rel > 0 && rel <= text.length() && text.charAt(rel - 1) == '\r') end--;
+            return Math.max(getStartOffset(), end);
+        }
+
         private int parentWidth() {
             if (getParent() instanceof BoxView box) {
                 int width = (int) box.getWidth();
@@ -144,17 +208,37 @@ final class FlushMarks extends BoxView {
             return 0;
         }
 
+        /** Where a row begins across, from the line's left: after the picture beside it, for the rows that are beside it. */
+        private int indent(int row) { return row < besideRows ? besideMargin : 0; }
+
         private void layout(int width) {
+            int[] beside = getContainer() instanceof Desktop.Paper paper ? paper.beside.get(getElement()) : null;
+            layout(width, beside == null ? 0 : beside[0], beside == null ? 0 : beside[1]);
+        }
+
+        /** Its rows when the first {@code beside} of them begin {@code margin} from the left: see {@link FlushMarks#rows}. */
+        private int rowsAt(int width, int margin, int beside) {
+            PictureLines.Picture picture = picture();
+            if (picture != null) return pictures().rows(picture, width > 1 ? width : 400, lineHeight());
+            layout(width, margin, beside);
+            return rows == null ? 1 : Math.max(1, rows.length);
+        }
+
+        private void layout(int width, int margin, int beside) {
             try { read(); }
             catch (BadLocationException outside) { rows = new int[] {getEndOffset()}; laid = width; return; }
-            if (rows != null && width == laid) return;
+            // No room is kept that would leave none for the words: a picture never takes the whole page (Boxes.pictureWide).
+            if (margin <= 0 || beside <= 0 || margin >= width - lineHeight()) { margin = 0; beside = 0; }
+            if (rows != null && width == laid && margin == besideMargin && beside == besideRows) return;
             laid = width;
+            besideMargin = margin;
+            besideRows = beside;
             int start = getStartOffset(), end = getEndOffset();
             if (start >= end) { rows = new int[] {end}; return; }
             int[] found = new int[text.length() + 1];
             int count = 0, at = start, guard = 0;
             while (at < end && guard++ <= text.length() + 1) {
-                int next = breakAt(at, end, Math.max(1, width));
+                int next = breakAt(at, end, Math.max(1, width - indent(count)));
                 if (next <= at) next = Math.min(end, at + 1);
                 found[count++] = next;
                 at = next;
@@ -250,6 +334,8 @@ final class FlushMarks extends BoxView {
                 return width > 1 ? width : 8;
             }
             int width = laid > 1 ? laid : parentWidth();
+            PictureLines.Picture picture = picture();
+            if (picture != null) return pictureHeight(picture, width);
             if (width > 1) layout(width);
             else if (rows == null) return lineHeight();
             return Math.max(1, rows.length) * lineHeight();
@@ -264,6 +350,14 @@ final class FlushMarks extends BoxView {
             layout(wide);
             super.setSize(width, height);
             int after = rows == null ? 1 : rows.length;
+            PictureLines.Picture picture = picture();
+            if (picture != null) {
+                // A picture is as tall as its width makes it: a page made wider or narrower makes it taller or shorter.
+                int high = pictureHeight(picture, wide);
+                if (high != pictureHigh) { boolean known = pictureHigh != -1; pictureHigh = high; if (known) preferenceChanged(this, false, true); }
+                return;
+            }
+            pictureHigh = -1;
             if (before != -1 && before != after) preferenceChanged(this, false, true);
         }
 
@@ -271,6 +365,8 @@ final class FlushMarks extends BoxView {
             Rectangle box = alloc instanceof Rectangle rectangle ? rectangle : alloc.getBounds();
             layout(Math.max(1, box.width));
             if (rows == null || rows.length == 0) return;
+            // A picture's words are not drawn: the page draws the picture over its line (Desktop.Paper, DesktopPictureLines).
+            if (picture() != null) return;
             Graphics2D g = (Graphics2D) graphics.create();
             // Drawn with Windows' own text smoothing (ClearType), as every other word in the window is: without it the page's
             // words came out in grey smoothing, soft beside the rest, worst on a coloured page (the owner, 2026-10-13: "the text
@@ -291,7 +387,7 @@ final class FlushMarks extends BoxView {
             for (int row = 0; row < rows.length; row++) {
                 int top = box.y + row * height;
                 if (clip == null || top + height > clip.y && top < clip.y + clip.height)
-                    walk(box.x, box.x, at, rows[row], g, top + drawn.getAscent());
+                    walk(box.x + indent(row), box.x + indent(row), at, rows[row], g, top + drawn.getAscent());
                 at = rows[row];
             }
             g.dispose();
@@ -301,9 +397,18 @@ final class FlushMarks extends BoxView {
             Rectangle box = alloc instanceof Rectangle rectangle ? rectangle : alloc.getBounds();
             layout(Math.max(1, box.width));
             if (pos < getStartOffset() || pos > getEndOffset()) throw new BadLocationException("outside the line", pos);
+            PictureLines.Picture picture = picture();
+            if (picture != null) {
+                // Two places only, before the picture and after it, each as tall as the picture: every place is on one row.
+                int high = pictureHeight(picture, box.width);
+                if (pos <= getStartOffset()) return new Rectangle(box.x, box.y, 1, high);
+                return new Rectangle(box.x + pictures().right(picture, box.width), box.y, 1, high);
+            }
             int row = rowOf(pos);
             int from = row == 0 ? getStartOffset() : rows[row - 1];
-            float x = walk(box.x, box.x, from, Math.min(pos, rows[row]), null, 0);
+            // A row beside a picture in a box begins after it (decision 375): the caret, a click and what is chosen follow.
+            int left = box.x + indent(row);
+            float x = walk(left, left, from, Math.min(pos, rows[row]), null, 0);
             return new Rectangle(Math.round(x), box.y + row * lineHeight(), 1, lineHeight());
         }
 
@@ -312,20 +417,23 @@ final class FlushMarks extends BoxView {
             Rectangle box = alloc instanceof Rectangle rectangle ? rectangle : alloc.getBounds();
             layout(Math.max(1, box.width));
             if (rows == null || rows.length == 0) return getStartOffset();
+            PictureLines.Picture picture = picture();
+            if (picture != null) return x < box.x + pictures().middle(picture, box.width) ? getStartOffset() : wordsEnd();
             int height = lineHeight();
             int row = (int) Math.floor((y - box.y) / (float) height);
             if (row < 0) row = 0;
             if (row >= rows.length) row = rows.length - 1;
             int from = row == 0 ? getStartOffset() : rows[row - 1];
             int to = rows[row];
-            float at = box.x;
+            int left = box.x + indent(row);
+            float at = left;
             for (int i = from; i < to; i++) {
                 int rel = i - origin;
                 if (rel >= 0 && rel < text.length() && (gone[rel] || text.charAt(rel) == '\n')) continue;
                 // Measured from the row's start, as modelToView and paint measure it: one letter at a time, summed, drifted from a
                 // run measured whole, by ten pixels across a row at the 4th text size, and a click landed four letters early
                 // (decision 309, when the PC's notes started at that size).
-                float next = walk(box.x, box.x, from, i + 1, null, 0);
+                float next = walk(left, left, from, i + 1, null, 0);
                 if (x < (at + next) / 2f) return i;
                 at = next;
             }

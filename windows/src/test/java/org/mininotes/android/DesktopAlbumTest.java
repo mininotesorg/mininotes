@@ -195,6 +195,44 @@ public class DesktopAlbumTest {
             viewer.without(Set.of());assertTrue(closed[0]);});
     }
 
+    /** Decision 365: a picture clicked in a folder that is not an album opens large, the folder's other pictures either side. */
+    @Test public void aPictureInAnOrdinaryFolderOpensAmongTheFoldersPictures() throws Exception {
+        Path folder=temp.newFolder("pad365").toPath();Desktop[] app=new Desktop[1];
+        SwingUtilities.invokeAndWait(()->{try{app[0]=new Desktop(folder,true);app[0].show();}catch(Exception e){throw new RuntimeException(e);}});
+        Desktop pad=app[0];
+        try {
+            await(()->pad.page.isEditable()&&pad.store.latest()!=null);pad.disk.flush(10000);
+            NoteStore store=pad.store;
+            String trip=store.addCollectionIn(Things.HOME,"Trip").id;
+            assertFalse(store.album(trip));
+            for(int i=0;i<3;i++){String id=UUID.randomUUID().toString();BufferedImage p=plain(new Color[]{new Color(214,168,96),new Color(84,130,110),new Color(96,120,190)}[i],640,420);
+                javax.imageio.ImageIO.write(p,"png",store.fileFor(id));store.keep(new NoteStore.Held(id,trip,"view-"+i+".png","image/png",Files.size(store.fileFor(id).toPath()),1000+i,NoteStore.Branch.Kind.COLLECTION));}
+            NoteStore.Held words=store.opening(NoteStore.Branch.Kind.COLLECTION,trip,"list.txt","text/plain",4);Files.write(store.fileFor(words.id).toPath(),"made".getBytes());store.keep(words);
+            // The folder's own order is what is browsed.
+            List<NoteStore.Branch> lines=store.inOrder(trip,store.contents(trip));
+            List<String> order=new java.util.ArrayList<>();for(NoteStore.Branch one:lines)if(one.kind==NoteStore.Branch.Kind.FILE&&one.name.endsWith(".png"))order.add(one.name);
+            assertEquals(3,order.size());
+            NoteStore.Branch second=null;for(NoteStore.Branch one:lines)if(order.get(1).equals(one.name))second=one;
+            NoteStore.Branch clicked=second;
+            SwingUtilities.invokeAndWait(()->pad.home.clickFile(clicked));
+            await(()->{pad.disk.flush(10000);boolean[] up={false};SwingUtilities.invokeAndWait(()->up[0]=DesktopAlbum.up!=null);return up[0];});
+            SwingUtilities.invokeAndWait(()->{assertEquals("2 of 3",DesktopAlbum.up.where.getText());assertEquals(order.get(1),DesktopAlbum.up.name.getText());
+                assertTrue(DesktopAlbum.up.before.isVisible());assertTrue(DesktopAlbum.up.after.isVisible());
+                // The right arrow key: the next; the left: back.
+                press(DesktopAlbum.up,"RIGHT");assertEquals(order.get(2),DesktopAlbum.up.name.getText());assertFalse(DesktopAlbum.up.after.isVisible());
+                press(DesktopAlbum.up,"LEFT");press(DesktopAlbum.up,"LEFT");assertEquals(order.get(0),DesktopAlbum.up.name.getText());});
+            await(()->DesktopAlbum.up.ready()!=null);Thread.sleep(200);
+            SwingUtilities.invokeAndWait(()->{try{Files.createDirectories(SHOTS);BufferedImage b=new BufferedImage(pad.frame.getWidth(),pad.frame.getHeight(),BufferedImage.TYPE_INT_RGB);
+                Graphics2D g=b.createGraphics();pad.frame.paint(g);g.dispose();javax.imageio.ImageIO.write(b,"png",SHOTS.resolve("365-folder-picture.png").toFile());}catch(Exception e){throw new RuntimeException(e);}});
+            SwingUtilities.invokeAndWait(()->assertTrue(DesktopAlbum.closeViewer()));
+            // Not a picture: no viewer, it opens as it always did (asked of Windows, not waited for here).
+            assertFalse(Album.browsed(store.file(words.id)));
+        } finally {
+            SwingUtilities.invokeAndWait(()->pad.shutdown(false));
+        }
+    }
+    private static void press(JComponent on,String key){Object name=on.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(KeyStroke.getKeyStroke(key));on.getActionMap().get(name).actionPerformed(new java.awt.event.ActionEvent(on,0,key));}
+
     @Test public void photosOpensAsAnAlbumOnThePc() throws Exception {
         Path folder=temp.newFolder("pad").toPath();Desktop[] app=new Desktop[1];
         SwingUtilities.invokeAndWait(()->{try{app[0]=new Desktop(folder,true);app[0].show();}catch(Exception e){throw new RuntimeException(e);}});

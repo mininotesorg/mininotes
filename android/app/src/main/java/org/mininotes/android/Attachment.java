@@ -88,6 +88,40 @@ final class Attachment {
         return picture?Pasted.PICTURE:Pasted.NOTHING;
     }
 
+    /** What From the clipboard attaches, by what is on the clipboard (see {@link #copied}). */
+    enum Copied { FILES, PICTURE, WORDS, NOTHING }
+
+    /**
+     * What Attach a file's From the clipboard keeps (the owner, 2026-12-04: it "takes anything copied: a file, a picture, or
+     * text (attached as a .txt)"; decision 363): files copied in Explorer or Files first, then a picture, then words, kept
+     * as a text file. Not as a paste on the page, where words stay words ({@link #pasted}): asked for a file, a table copied
+     * from a spreadsheet is its picture, and words alone are a file of them.
+     *
+     * @param words whether there are words on it that are more than spaces
+     */
+    static Copied copied(boolean files,boolean picture,boolean words) {
+        if(files)return Copied.FILES;
+        if(picture)return Copied.PICTURE;
+        return words?Copied.WORDS:Copied.NOTHING;
+    }
+
+    /** The most of copied words' first line that names their file. */
+    static final int WORDS_NAME=40;
+
+    /**
+     * The name copied words are kept under: their first line with words in it, as a note without a title is called by its
+     * first line, cut at {@link #WORDS_NAME} and without what a file's name cannot hold, then ".txt"; "Text.txt" where no
+     * line can name it.
+     */
+    static String wordsName(String words) {
+        String first="";
+        if(words!=null)for(String line:words.split("\\R")){String tidy=line.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]"," ").replaceAll("\\s+"," ").trim();if(!tidy.isEmpty()){first=tidy;break;}}
+        if(first.length()>WORDS_NAME)first=first.substring(0,WORDS_NAME).trim();
+        // A name Windows would refuse, or that hides its ending: dots and spaces at the end go.
+        first=first.replaceAll("[. ]+$","");
+        return (first.isEmpty()?"Text":first)+".txt";
+    }
+
     private static final java.time.format.DateTimeFormatter NAMED=java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm",java.util.Locale.ENGLISH);
 
     /** "Picture 1 Oct, 12:05.png": a pasted picture named for when it came, as a recording is - nothing else says what it is. */

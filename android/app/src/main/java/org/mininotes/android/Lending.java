@@ -33,6 +33,12 @@ public final class Lending extends ContentProvider {
      */
     static Uri ofNote(String id){return Uri.parse("content://"+AUTHORITY+"/"+NOTE+"/"+Uri.encode(id));}
     private static final String NOTE="note";
+    /** The note one of this app's own addresses names, or null: a note copied in Mininotes, found again on the clipboard (decision 366). */
+    static String noteOf(Uri uri) {
+        if(uri==null||!AUTHORITY.equals(uri.getAuthority()))return null;
+        java.util.List<String> path=uri.getPathSegments();
+        return path.size()==2&&NOTE.equals(path.get(0))?path.get(1):null;
+    }
 
     /** The address for this phone's own log (see LogKeep), for Share the log in Feedback; open whether or not the notebook is. */
     static Uri ofLog(){return Uri.parse("content://"+AUTHORITY+"/"+LOG);}
@@ -52,7 +58,8 @@ public final class Lending extends ContentProvider {
     }
 
     private static byte[] markdown(NoteStore.Note note) {
-        return NoteFile.write(note.id,"",note.body).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        // A box's words as words, without its "⌖ row %" (decision 352, docs/SHEET.md: Send with Parlons!).
+        return NoteFile.write(note.id,"",Boxes.plainNote(note.body)).getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
     private static String fileName(NoteStore.Note note){return NoteFile.fileName(note.title)+NoteFile.EXTENSION;}

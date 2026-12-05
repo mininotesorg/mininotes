@@ -39,4 +39,23 @@ public class AlbumTest {
         List<NoteStore.Held> files=List.of(new NoteStore.Held("a","f","a.png","image/png",1,5),new NoteStore.Held("b","f","b.txt","text/plain",1,9),new NoteStore.Held("c","f","c.jpg",null,1,7));
         assertEquals("c",Album.pictures(files).get(0).id);assertEquals(2,Album.pictures(files).size());
     }
+
+    @Test public void aFoldersPicturesAreBrowsedInTheOrderItShowsThem() {
+        NoteStore.Branch.Kind folder=NoteStore.Branch.Kind.COLLECTION;
+        List<NoteStore.Held> files=List.of(new NoteStore.Held("a","f","a.png","image/png",1,5,folder),new NoteStore.Held("b","f","b.txt","text/plain",1,9,folder),
+            new NoteStore.Held("c","f","c.jpg",null,1,7,folder),new NoteStore.Held("d","f","d.png","image/png",1,8,folder));
+        // The folder shows c, a note, b, then a; d is put away, so it has no line.
+        List<NoteStore.Branch> lines=List.of(line(NoteStore.Branch.Kind.FILE,"c"),line(NoteStore.Branch.Kind.PAGE,"n"),line(NoteStore.Branch.Kind.FILE,"b"),line(NoteStore.Branch.Kind.FILE,"a"));
+        List<NoteStore.Held> shown=Album.shownInOrder(files,lines);
+        assertEquals(2,shown.size());assertEquals("c",shown.get(0).id);assertEquals("a",shown.get(1).id);
+        assertEquals(1,Album.at(shown,"a"));assertEquals(-1,Album.at(shown,"d"));
+        // In a folder a picture opens in the viewer; on Home, with a note, or not a picture, as it always did.
+        assertTrue(Album.browsed(files.get(0)));
+        assertFalse(Album.browsed(files.get(1)));
+        // One on Home, or in Temp (kept on Home too), is browsed among those shown beside it (decision 373).
+        assertTrue(Album.browsed(new NoteStore.Held("h",Things.HOME,"h.png","image/png",1,1,folder)));
+        assertFalse(Album.browsed(new NoteStore.Held("p","note","p.png","image/png",1,1)));
+        assertFalse(Album.browsed(null));
+    }
+    private static NoteStore.Branch line(NoteStore.Branch.Kind kind,String id){return new NoteStore.Branch(kind,id,"f",id,"",0,0,false);}
 }

@@ -166,6 +166,12 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
         int rung=Reading.NONE;
         /** Whether this page shows its writing lines on this device: on until the reader switches them off. */
         boolean lines=true;
+        /**
+         * How each of its tabs is read here where a tab has its own lines or size (decision 349); a tab with none follows
+         * {@link #lines} and {@link #rung}. This device's only, as they are: never in {@link #json}, never sent, never written
+         * by a save. Read with the note by {@link #get} and {@link #latest}.
+         */
+        TabLooks looks=TabLooks.none();
         /** False for a list row, which carries a truncated preview in place of the body. */
         boolean complete=true;
         long updated=System.currentTimeMillis();
@@ -194,7 +200,7 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
         Note copy() {
             Note c=new Note();c.id=id;c.title=title;c.body=body;c.notebook=notebook;c.preview=preview;c.book=book;
             c.pinned=pinned;c.deleted=deleted;c.archived=archived;c.complete=complete;c.updated=updated;
-            c.place=place;c.colour=colour;c.tone=tone;c.colourDecided=colourDecided;c.toneDecided=toneDecided;c.rung=rung;c.lines=lines;c.revision=revision;c.theirs=theirs;c.origin=origin;c.writes=writes;
+            c.place=place;c.colour=colour;c.tone=tone;c.colourDecided=colourDecided;c.toneDecided=toneDecided;c.rung=rung;c.lines=lines;c.looks=looks;c.revision=revision;c.theirs=theirs;c.origin=origin;c.writes=writes;
             return c;
         }
         JSONObject json() throws JSONException {
@@ -206,15 +212,21 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
          * What a note is called on a shelf: its title, or - for one that has none - its first line, so
          * that a note written before titles existed is not a row of "Untitled".
          */
+        /**
+         * The preview with each picture in the writing said in words, "[picture: beach]", as Home's preview says it: Recent and
+         * search named a note whose first line is a picture by the line itself, "![beach](mn-file:…)" (decision 353).
+         */
+        private String seen(){return PictureLines.any(preview)?PictureLines.plain(preview,Say.t(PictureLines.SAID)):preview;}
         String heading() {
             String head=title.trim();
-            if(head.isEmpty()){int line=preview.indexOf('\n');head=(line<0?preview:preview.substring(0,line)).trim();}
+            if(head.isEmpty()){String seen=seen();int line=seen.indexOf('\n');head=(line<0?seen:seen.substring(0,line)).trim();}
             return head.isEmpty()?"Untitled":head;
         }
         String rest() {
-            if(!title.trim().isEmpty())return preview.replace('\n',' ').trim();
-            int line=preview.indexOf('\n');
-            return line<0?"":preview.substring(line+1).replace('\n',' ').trim();
+            String seen=seen();
+            if(!title.trim().isEmpty())return seen.replace('\n',' ').trim();
+            int line=seen.indexOf('\n');
+            return line<0?"":seen.substring(line+1).replace('\n',' ').trim();
         }
     }
 
@@ -658,6 +670,34 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
         return found;
     }
 
+    /**
+     * A note copied into a folder, or onto Home (the owner, 2026-12-04: "Copy, then paste into another folder or note in
+     * Mininotes"; decision 366): a new note of its own with the same title, words and colour, and a copy of each file kept
+     * with it, under the tab it was under, so a picture in its words is still there. Nothing else of it goes with the copy:
+     * who it is shared with, its versions and its stamps are the first note's. A file of it not yet fetched here is left out.
+     *
+     * @return the new note's id, or null where the note is no longer here
+     */
+    String copyNote(String id,String book) throws java.io.IOException {
+        Note from=get(id);
+        if(from==null||from.deleted)return null;
+        Note copy=new Note();
+        copy.title=from.title;copy.body=from.body;copy.colour=from.colour;copy.book=home(book)?Things.HOME:book;
+        save(copy);
+        Map<String,String> tabs=tabsOf(id);
+        for(Held one:notAway(filesOf(Branch.Kind.PAGE,id))) {
+            File bytes=fileFor(one.id);
+            if(!bytes.isFile())continue;
+            // The bytes as they lie, sealed or packed as they are: the copy is read exactly as the first is.
+            Held twin=new Held(UUID.randomUUID().toString(),copy.id,one.name,one.kind,one.bytes,System.currentTimeMillis());
+            java.nio.file.Files.copy(bytes.toPath(),fileFor(twin.id).toPath());
+            keep(twin);
+            String tab=tabs.get(one.id);
+            if(tab!=null&&!tab.isEmpty())tabFile(twin.id,tab);
+        }
+        return copy.id;
+    }
+
     /** One file's tab, empty for the first tab. */
     String tabOf(String id) {
         try(Cursor c=getReadableDatabase().rawQuery("SELECT tab FROM filetab WHERE id=?",new String[]{id})){return c.moveToFirst()?c.getString(0):"";}
@@ -719,6 +759,31 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
      * is still the note's, and travels as it did, until the bin is emptied (the owner, 2026-10-18: "when deleted they should
      * go in the bin"; decision 193).
      */
+    /**
+     * The place a file kept with a folder or on Home is shown in, for browsing its pictures (decisions 365 and 373): its
+     * folder's id; {@link #TEMP} for one on Home that is temporary, since Temp is where it is seen; Home otherwise.
+     */
+    String shownWhere(Held held) {
+        if(!home(held.note))return held.note;
+        return untilOf(Branch.Kind.FILE,held.id)>0?TEMP:Things.HOME;
+    }
+    /** What such a place lists, in the order it shows it: a folder's own things, Temp's, or Home's. */
+    List<Branch> shownIn(String place,long now) {
+        if(TEMP.equals(place))return inOrder(TEMP,asDrawn(temporaryShown(now)));
+        if(home(place))return contents(Things.HOME);
+        return inOrder(place,contents(place));
+    }
+    /** The pictures among a place's lines, in its order: what one of them opened is browsed among. */
+    List<Held> picturesShownIn(String place,long now) {
+        List<Held> out=new ArrayList<>();
+        for(Branch one:shownIn(place,now)) {
+            if(one.kind!=Branch.Kind.FILE)continue;
+            Held held=file(one.id);
+            if(held!=null&&Album.picture(held.name,held.kind))out.add(held);
+        }
+        return out;
+    }
+
     List<Held> notAway(List<Held> files) {
         Set<String> away=new HashSet<>();
         try(Cursor c=getReadableDatabase().rawQuery("SELECT id FROM files WHERE away>0",null)){while(c.moveToNext())away.add(c.getString(0));}
@@ -1405,6 +1470,11 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
         for(String id:ids) {
             getWritableDatabase().execSQL("INSERT OR IGNORE INTO reached(id,address,has,at,tells) VALUES(?,?,0,0,0)",new Object[]{id,address});
             getWritableDatabase().execSQL("UPDATE reached SET at=?,tells=tells+1 WHERE id=? AND address=? AND has=0",new Object[]{now,id,address});
+            // The first time it is told to them is when the file starts waiting for them, for History (decision 355): reached.at
+            // moves on with every telling. Not where they have said they have it already.
+            try{getWritableDatabase().execSQL("INSERT OR IGNORE INTO waiting(address,thing,revision,since) SELECT ?,?,0,? "
+                +"WHERE NOT EXISTS(SELECT 1 FROM reached WHERE id=? AND address=? AND has=1)",new Object[]{address,id,now,id,address});}
+            catch(RuntimeException notKept){/* the history is a courtesy, never in the way */}
         }
     }
 
@@ -2259,11 +2329,12 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
                 v.put("id",one.id);v.put("note",Things.HOME);v.put("held",heldAs(Branch.Kind.COLLECTION));v.put("name",Attachment.named(name));
                 v.put("kind",Attachment.kind(kind));v.put("bytes",plain.length);v.put("added",now);v.put("place",-now);
                 v.put("origin",from==null?"":from);v.put("fresh",1);
-                // Somebody else's file is shown in Shared with me, not loose on Home (decision 122). One from this owner's
-                // own device stays on Home, as send to my devices does. Settings that send Shared with me to Home leave it there.
+                // Sent here on purpose, it is shown in Shared with me, not loose on Home (decision 122), from this owner's own
+                // devices too (the owner, 2026-12-01: "even from my devices when something is shared it should go in the shared
+                // with me folder", of a file sent to a device). Settings that send Shared with me to Home leave it there.
                 boolean mine=mineDevice(from==null?"":from,"");
                 String place="";
-                if(!mine){String to=sharedWithMe();if(to!=null&&!to.isEmpty())place=to;}
+                {String to=sharedWithMe();if(to!=null&&!to.isEmpty())place=to;}
                 v.put("theirs",mine?0:1);v.put("shown",place);
                 if(db.insert("files",null,v)<0)throw new java.io.IOException("The file could not be kept on Home.");
             }
@@ -2899,6 +2970,12 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
             long agreedWithThem=here==null?0:lastSeen(id,from);
             long baseRevision=Arriving.agreed(agreedWithThem,basedOn);
             String base=here==null?null:textAt(id,baseRevision,from);
+            // What this device believes they last both had, where the sender's list of what it held says so too: merged
+            // against, so the sender's saves made before it heard back are nobody's change (Arriving.laterBase). The counts
+            // still go by the older agreement.
+            String later=here==null||agreedWithThem<=baseRevision||!exactAt(id,agreedWithThem,from)?null
+                :Arriving.laterBase(textAt(id,agreedWithThem,from),history);
+            if(later!=null)base=later;
             // Where the texts came from, asked before what arrived is kept: see Arriving.weigh.
             boolean theyHadMine=here!=null&&history!=null&&history.contains(Arriving.trace(here.body));
             java.util.Set<String> held=here==null?java.util.Collections.emptySet():heldHere(id);
@@ -2909,7 +2986,7 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
             // How it was weighed, in counts and never in words: what a text that comes back after it was deleted is traced by
             // (the owner's Live note, 2026-10-14). Whether the text agreed on was found at its own revision, or an older one.
             if(here!=null&&said.what!=Arriving.What.NEW)android.util.Log.i("Mininotes/Weigh",said.what+": here "+here.revision
-                +", theirs "+revision+", agreed "+baseRevision+(base==null?" (no text)":exactAt(id,baseRevision,from)?"":" (an older text)")
+                +", theirs "+revision+", agreed "+baseRevision+(base==null?" (no text)":later!=null?" (a later text both held)":exactAt(id,baseRevision,from)?"":" (an older text)")
                 +(theyHadMine?", they held mine":"")+(iHadTheirs?", I held theirs":"")+(stale?", older than what we agreed on":"")
                 +", lines here/base/theirs/result "+lines(here.body)+"/"+lines(base)+"/"+lines(body)+"/"+lines(said.text));
             // What this device says now, kept before anything replaces it, where it is not kept already: a text typed
@@ -4474,6 +4551,21 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
     String bookOf(String note){String said=parentOf("notes","book",note);return said==null||home(said)?"":said;}
     String collectionOfBook(String book){String said=parentOf("things","parent",book);return said==null||home(said)?"":said;}
 
+    /**
+     * What holds a thing, for saying where it is once it is put back (decision 370): the folder a note or a folder is in;
+     * the folder or the note a file is kept with. Null on Home.
+     */
+    Branch holder(Branch.Kind kind,String id) {
+        if(kind==Branch.Kind.FILE) {
+            Held held=file(id);
+            if(held==null||held.note==null||home(held.note))return null;
+            Branch.Kind with=held.held==Branch.Kind.PAGE?Branch.Kind.PAGE:Branch.Kind.COLLECTION;
+            return new Branch(with,held.note,"",thingName(with,held.note),"",0,0,false);
+        }
+        String in=kind==Branch.Kind.PAGE?bookOf(id):collectionOfBook(id);
+        return in==null||in.isEmpty()?null:new Branch(Branch.Kind.COLLECTION,in,"",nameOf(in,true),"",0,0,false);
+    }
+
     /** The revision of this note that an address was last known to have. */
     /** The revision this phone takes itself and that address to have last both had. */
     long agreedAt(String note,String address){return lastSeen(note,address);}
@@ -4487,14 +4579,14 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
     }
 
     /** Deletes a page outright. The app has no trash to hide it in, so nothing pretends it is recoverable. */
-    void remove(String id) { getWritableDatabase().delete("notes","id=?",new String[]{id}); getWritableDatabase().delete("writers","note=?",new String[]{id}); }
+    void remove(String id) { getWritableDatabase().delete("notes","id=?",new String[]{id}); getWritableDatabase().delete("writers","note=?",new String[]{id}); getWritableDatabase().delete("tab_looks","note=?",new String[]{id}); }
 
     /** The page written to most recently, anywhere on the shelves, or null on a first run. */
     Note latest() {
         // Not one inside a folder put away, or waiting to be accepted (decision 109): that is not to be opened yet.
         Tree tree=tree();
         try(Cursor c=getReadableDatabase().query("notes",null,HERE,null,null,null,"updated DESC")) {
-            while(c.moveToNext())if(tree.live(tree.aboveIn(c.getString(c.getColumnIndexOrThrow("book")))))return read(c,true);
+            while(c.moveToNext())if(tree.live(tree.aboveIn(c.getString(c.getColumnIndexOrThrow("book"))))){Note n=read(c,true);n.looks=tabLooksOf(n.id);return n;}
             return null;
         }
     }
@@ -4508,9 +4600,12 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
 
     /** The full page, or null if it is no longer stored. */
     Note get(String id) {
+        Note n;
         try(Cursor c=getReadableDatabase().query("notes",null,"id=?",new String[]{id},null,null,null,"1")) {
-            return c.moveToFirst()?read(c,true):null;
+            n=c.moveToFirst()?read(c,true):null;
         }
+        if(n!=null)n.looks=tabLooksOf(id);
+        return n;
     }
 
     /** Rows for one collection, or for Home, in the reader's own order, carrying previews rather than whole pages. */
@@ -4598,7 +4693,7 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
                 page.id=c.getString(0);page.title=c.getString(1)==null?"":c.getString(1);
                 page.body=c.getString(2)==null?"":c.getString(2);page.preview=page.body;
                 String where=tree.names(up);
-                String said=Find.around(Find.holds(page.title,tidy)?page.title:page.body,tidy);
+                String said=Find.around(Find.holds(page.title,tidy)?page.title:PictureLines.any(page.body)?PictureLines.plain(page.body,Say.t(PictureLines.SAID)):page.body,tidy);
                 found.add(new Branch(Branch.Kind.PAGE,page.id,"",page.heading(),
                     where.trim().isEmpty()?said:where+" \u00b7 "+said,0,0,false,c.getInt(3)));
             }
@@ -6167,7 +6262,7 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
                 Note page=new Note();
                 page.id=c.getString(0);page.title=c.getString(1)==null?"":c.getString(1);
                 page.body=c.getString(2)==null?"":c.getString(2);page.preview=page.body;
-                String said=Find.around(Find.holds(page.title,tidy)?page.title:page.body,tidy);
+                String said=Find.around(Find.holds(page.title,tidy)?page.title:PictureLines.any(page.body)?PictureLines.plain(page.body,Say.t(PictureLines.SAID)):page.body,tidy);
                 String where=whereIs(tree,up);
                 String shown=c.getString(5);
                 if(home(c.getString(4)))where=shownWords(shown,where);
@@ -7321,9 +7416,12 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
         SQLiteDatabase db=getWritableDatabase();
         for(String table:new String[]{"files","notes","things"})
             db.execSQL("UPDATE "+table+" SET shown='' WHERE shown=? AND until>0",new Object[]{SHARED});
+        // Not a file sent to this device on purpose (Send to a device): shown there from this owner's own devices too (the
+        // owner, 2026-12-01).
         for(Contact one:addresses())
             if(one.mine)for(String table:new String[]{"files","notes","things"})
-                db.execSQL("UPDATE "+table+" SET shown='' WHERE shown=? AND origin=?",new Object[]{SHARED,one.address});
+                db.execSQL("UPDATE "+table+" SET shown='' WHERE shown=? AND origin=?"+("files".equals(table)?" AND id NOT IN (SELECT id FROM transferred)":""),
+                    new Object[]{SHARED,one.address});
     }
 
     /**
@@ -7894,8 +7992,14 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
      * Like its colour it is this device's business: nothing is owed to anybody because of it.
      */
     void size(String id,int rung) {
-        ContentValues v=new ContentValues();v.put("rung",Reading.stored(rung));
-        getWritableDatabase().update("notes",v,"id=?",new String[]{id});
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try {
+            ContentValues v=new ContentValues();v.put("rung",Reading.stored(rung));
+            db.update("notes",v,"id=?",new String[]{id});
+            // Set for the whole note (Home's menu, where no tab is open; decision 349): every tab reads at it again.
+            writeTabLooks(db,id,tabLooksOf(db,id).noteRung());
+            db.setTransactionSuccessful();
+        } finally {db.endTransaction();}
     }
 
     /**
@@ -7903,8 +8007,14 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
      * nothing is owed to anybody because of it.
      */
     void lined(String id,boolean on) {
-        ContentValues v=new ContentValues();v.put("lines",on?1:0);
-        getWritableDatabase().update("notes",v,"id=?",new String[]{id});
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try {
+            ContentValues v=new ContentValues();v.put("lines",on?1:0);
+            db.update("notes",v,"id=?",new String[]{id});
+            // Set for the whole note (Home's menu, where no tab is open; decision 349): every tab shows it again.
+            writeTabLooks(db,id,tabLooksOf(db,id).noteLines());
+            db.setTransactionSuccessful();
+        } finally {db.endTransaction();}
     }
 
     /** Every note shown without its writing lines on this device, by id: the rest are ruled. */
@@ -7921,6 +8031,73 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
         try(Cursor c=getReadableDatabase().query("notes",new String[]{"lines"},"id=?",new String[]{id},null,null,null,"1")) {
             return !c.moveToFirst()||c.getInt(0)!=0;
         }
+    }
+
+    // ---- each tab's own lines and size (TabLooks; the owner, 2026-11-16; decision 349) --------------------------------------
+
+    /** How each tab of one note is read here, where a tab has a look of its own. */
+    TabLooks tabLooksOf(String note){return tabLooksOf(getReadableDatabase(),note);}
+    private static TabLooks tabLooksOf(SQLiteDatabase db,String note) {
+        Map<String,TabLooks.Look> rows=new java.util.LinkedHashMap<>();
+        try(Cursor c=db.query("tab_looks",new String[]{"tab","lines","rung","numbers"},"note=?",new String[]{note==null?"":note},null,null,null)) {
+            while(c.moveToNext())rows.put(c.getString(0),new TabLooks.Look(c.isNull(1)?null:c.getInt(1)!=0,c.isNull(2)?null:Reading.stored(c.getLong(2)),!c.isNull(3)&&c.getInt(3)!=0));
+        }
+        return TabLooks.from(rows);
+    }
+
+    /** One note's tabs' looks written down whole, in place of what was kept: what the open note has, after any change to it. */
+    void tabLooks(String note,TabLooks looks) {
+        if(note==null)return;
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{writeTabLooks(db,note,looks);db.setTransactionSuccessful();}finally{db.endTransaction();}
+    }
+    private static void writeTabLooks(SQLiteDatabase db,String note,TabLooks looks) {
+        db.delete("tab_looks","note=?",new String[]{note});
+        if(looks==null)return;
+        for(Map.Entry<String,TabLooks.Look> one:looks.rows().entrySet()) {
+            ContentValues v=new ContentValues();v.put("note",note);v.put("tab",one.getKey());
+            v.put("lines",one.getValue().lines==null?null:one.getValue().lines?1:0);
+            v.put("rung",one.getValue().rung);
+            v.put("numbers",one.getValue().numbers==null?null:1);
+            db.insertWithOnConflict("tab_looks",null,v,SQLiteDatabase.CONFLICT_REPLACE);
+        }
+    }
+
+    /** Whether one tab of a note shows its writing lines here: its own say, else the note's. */
+    boolean linedOf(String note,String tab){return tabLooksOf(note).lines(tab,linedOf(note));}
+
+    /** The rung one tab of a note is read at here: its own, else the note's; {@link Reading#NONE} for the device's. */
+    int rungOf(String note,String tab){return tabLooksOf(note).rung(tab,rungOf(note));}
+
+    /** One tab's writing lines on or off, from the open note's menu; the rest of the note as it was. */
+    void lined(String note,String tab,boolean on){changeTabLooks(note,looks->looks.withLines(tab,on));}
+
+    /** Whether one tab of a note shows its line numbers in the margin here (see {@link Numbering}). */
+    boolean numberedOf(String note,String tab){return tabLooksOf(note).numbers(tab);}
+
+    /** One tab's line numbers in the margin on or off, from the open note's menu; the rest of the note as it was. */
+    void numbered(String note,String tab,boolean on){changeTabLooks(note,looks->looks.withNumbers(tab,on));}
+
+    /** One tab's size ({@link Reading#NONE}: the device's), from the open note's menu; the rest of the note as it was. */
+    void size(String note,String tab,int rung){changeTabLooks(note,looks->looks.withRung(tab,Reading.stored(rung)));}
+
+    /** A tab added from the one that was open: it starts as that one looked (see {@link TabLooks#added}). */
+    void tabAdded(String note,String from,String added){changeTabLooks(note,looks->looks.added(from,added));}
+
+    /**
+     * A note's tabs changed here from {@code was} to {@code now}: each look goes with its renamed tab, and a removed tab's goes
+     * with it (see {@link TabLooks#carried}, {@link TabLooks#kept}).
+     */
+    void tabsChanged(String note,String was,String now){changeTabLooks(note,looks->looks.carried(TabFiles.carried(was,now)).kept(now));}
+
+    private void changeTabLooks(String note,java.util.function.UnaryOperator<TabLooks> change) {
+        if(note==null)return;
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try {
+            TabLooks was=tabLooksOf(db,note),now=change.apply(was);
+            if(!now.equals(was))writeTabLooks(db,note,now);
+            db.setTransactionSuccessful();
+        } finally {db.endTransaction();}
     }
 
     /**
@@ -10609,9 +10786,16 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
     void happened(History.Kind kind,String thing,String address,long now){happened(kind,thing,address,now,"");}
 
     /** The same, with the road the last send to that device went (decision 322; see {@link Routes#road}): the line's road now. */
-    void happened(History.Kind kind,String thing,String address,long now,String road) {
+    void happened(History.Kind kind,String thing,String address,long now,String road){happened(kind,thing,address,now,road,-1);}
+
+    /**
+     * The same, with how long it waited, in milliseconds, -1 where not known (decision 355; see {@link History.Line}). A line
+     * that several make up keeps the longest wait among them: what the owner looks for is whether anything sat waiting.
+     */
+    void happened(History.Kind kind,String thing,String address,long now,String road,long waited) {
         if(kind==null||address==null||address.isEmpty())return;
         String what=thing==null?"":thing,how=road==null?"":road;
+        long wait=Math.max(-1,waited);
         try {
             SQLiteDatabase db=getWritableDatabase();
             db.beginTransaction();
@@ -10622,10 +10806,12 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
                 if(line>=0&&History.together(was,now)) {
                     if(how.isEmpty())db.execSQL("UPDATE history SET at=?, times=times+1 WHERE id=?",new Object[]{now,line});
                     else db.execSQL("UPDATE history SET at=?, times=times+1, road=? WHERE id=?",new Object[]{now,how,line});
+                    if(wait>=0)db.execSQL("UPDATE history SET waited=MAX(waited,?) WHERE id=?",new Object[]{wait,line});
                 }
                 else {
                     ContentValues v=new ContentValues();
                     v.put("at",now);v.put("kind",kind.code);v.put("thing",what);v.put("address",address);v.put("times",1);v.put("road",how);
+                    v.put("waited",wait);
                     db.insert("history",null,v);
                 }
                 db.execSQL("DELETE FROM history WHERE at<?",new Object[]{now-History.KEPT});
@@ -10646,7 +10832,7 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
         java.util.Map<String,String> names=new java.util.HashMap<>();
         for(Contact one:addresses())names.put(one.address,one.name==null?"":one.name);
         List<HistoryShown> shown=new ArrayList<>();List<Long> gone=new ArrayList<>();
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT h.id,h.at,h.kind,h.thing,h.address,h.times,n.title,n.deleted,f.name,h.road FROM history h "
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT h.id,h.at,h.kind,h.thing,h.address,h.times,n.title,n.deleted,f.name,h.road,h.waited FROM history h "
             +"LEFT JOIN notes n ON n.id=h.thing LEFT JOIN files f ON f.id=h.thing ORDER BY h.at DESC,h.id DESC",null)) {
             while(c.moveToNext()) {
                 History.Kind kind=History.Kind.of(c.getString(2));
@@ -10655,7 +10841,7 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
                 if(kind!=null&&!kind.file()&&kind!=History.Kind.BACK&&!c.isNull(6)&&c.getInt(7)!=0)continue;
                 String title=kind==null?null:kind==History.Kind.BACK?"":kind.file()?c.getString(8):c.getString(6);
                 if(title==null||who==null){gone.add(c.getLong(0));continue;}
-                shown.add(new HistoryShown(new History.Line(c.getLong(0),c.getLong(1),kind,c.getString(3),c.getString(4),c.getInt(5),c.getString(9)),title,who));
+                shown.add(new HistoryShown(new History.Line(c.getLong(0),c.getLong(1),kind,c.getString(3),c.getString(4),c.getInt(5),c.getString(9),c.getLong(10)),title,who));
             }
         }
         if(!gone.isEmpty())try {
@@ -10663,6 +10849,59 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
             for(Long one:gone)db.delete("history","id=?",new String[]{String.valueOf(one)});
         } catch(RuntimeException notNow){/* let go next time */}
         return shown;
+    }
+
+    // ---- how long what goes waited, for History (decision 355) -----------------------------------------------------------
+
+    /**
+     * Since when something of each note owed to an address has waited for their answer, noted in {@code waiting} as a round
+     * first finds it owed: before any try, so time spent with no network here, or with nothing that would take it, counts too.
+     * Neither {@code handed} (its time moves on with each try, and only a taken try writes it) nor {@code sent} (written at the
+     * answer) keeps that. A newer revision while one is still unanswered keeps the first time: nothing has stopped waiting.
+     * What is already noted in this run is not written again, so a round over a long-owed notebook writes nothing.
+     */
+    void owedSince(List<Outbox.Wait> owed,long now) {
+        if(owed==null||owed.isEmpty())return;
+        List<Outbox.Wait> fresh=new ArrayList<>();
+        for(Outbox.Wait one:owed)if(one!=null&&!owedNoted.contains(one.address+"\n"+one.page+"\n"+one.revision))fresh.add(one);
+        if(fresh.isEmpty())return;
+        try {
+            SQLiteDatabase db=getWritableDatabase();
+            db.beginTransaction();
+            try {
+                for(Outbox.Wait one:fresh) {
+                    db.execSQL("INSERT OR IGNORE INTO waiting(address,thing,revision,since) VALUES(?,?,?,?)",new Object[]{one.address,one.page,one.revision,now});
+                    db.execSQL("UPDATE waiting SET revision=? WHERE address=? AND thing=? AND revision<?",new Object[]{one.revision,one.address,one.page,one.revision});
+                }
+                db.setTransactionSuccessful();
+            } finally {db.endTransaction();}
+            // Bounded: a long run forgets what it noted and notes it again once, which INSERT OR IGNORE makes harmless.
+            if(owedNoted.size()>20_000)owedNoted.clear();
+            for(Outbox.Wait one:fresh)owedNoted.add(one.address+"\n"+one.page+"\n"+one.revision);
+        } catch(RuntimeException notKept){/* the history is a courtesy, never in the way */}
+    }
+    private final Set<String> owedNoted=java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * Their answer came about {@code thing} at {@code revision} (0 for a file): how long it had waited, in milliseconds, from
+     * {@link #owedSince} or, for a file, from its list first going to them ({@link #told}); -1 where nothing was noted. The
+     * wait is over where the answer covers the newest revision noted; an answer about an older one, arriving late, leaves the
+     * newer still waiting from the same time. Waits older than History keeps are let go here, so one never answered is not
+     * read months later as a wait. Never throws.
+     */
+    long waited(String address,String thing,long revision,long now) {
+        if(address==null||thing==null)return -1;
+        try {
+            SQLiteDatabase db=getWritableDatabase();
+            db.execSQL("DELETE FROM waiting WHERE since<?",new Object[]{now-History.KEPT});
+            long since=-1,noted=0;
+            try(Cursor c=db.rawQuery("SELECT since,revision FROM waiting WHERE address=? AND thing=?",new String[]{address,thing})) {
+                if(c.moveToFirst()){since=c.getLong(0);noted=c.getLong(1);}
+            }
+            if(since<0)return -1;
+            if(revision>=noted)db.execSQL("DELETE FROM waiting WHERE address=? AND thing=?",new Object[]{address,thing});
+            return Math.max(0,now-since);
+        } catch(RuntimeException notKept){return -1;}
     }
 
     // ---- brief messages, for the Inbox (Message; decision 145) -----------------------------------------------------------
@@ -11029,6 +11268,20 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
                 // And when its look was decided (decision 108), so a restored pad weighs what arrives as it did.
                 if(note.colourDecided>0)written.put("colourDecided",note.colourDecided);
                 if(note.toneDecided>0)written.put("toneDecided",note.toneDecided);
+                // And each tab's own lines and size (decision 349), for a restore of this pad as its own size is; a build from
+                // before reads past it.
+                TabLooks looks=tabLooksOf(note.id);
+                if(!looks.isEmpty()) {
+                    JSONObject tabs=new JSONObject();
+                    for(Map.Entry<String,TabLooks.Look> one:looks.rows().entrySet()) {
+                        JSONObject look=new JSONObject();
+                        if(one.getValue().lines!=null)look.put("lines",one.getValue().lines.booleanValue());
+                        if(one.getValue().rung!=null)look.put("rung",one.getValue().rung.intValue());
+                        if(one.getValue().numbers!=null)look.put("numbers",true);
+                        tabs.put(one.getKey(),look);
+                    }
+                    written.put("tabLooks",tabs);
+                }
                 JSONArray files=new JSONArray();
                 // And the tab each is under, where it is not the first (decision 299); a build from before reads past it.
                 Map<String,String> tabs=tabsOf(note.id);
@@ -11119,6 +11372,8 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
         Map<String,String> tabbed=new HashMap<>();
         // Each note's icon and picture, written once the note is: {id, icon, picture as kept}.
         List<String[]> looks=new ArrayList<>();
+        // Each note's tabs' own lines and size, by its id, for a restore only, as its own size is (decision 349).
+        Map<String,TabLooks> tabLooks=new HashMap<>();
         for(int i=0;i<a.length();i++) {JSONObject o=a.getJSONObject(i);Note n=new Note();
             // A restore is the pad as it was, ids included; an addition is a copy, which needs its own.
             if(replacing&&!o.optString("id").isEmpty())n.id=o.getString("id");
@@ -11133,6 +11388,17 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
             // The size it was read at belongs to the pad it was read on: a restore is that pad, an addition is not.
             if(replacing)n.rung=Reading.stored(o.optLong("rung",Reading.NONE));
             if(replacing)n.lines=o.optBoolean("lines",true);
+            JSONObject tabs=replacing?o.optJSONObject("tabLooks"):null;
+            if(tabs!=null) {
+                Map<String,TabLooks.Look> rows=new HashMap<>();
+                for(java.util.Iterator<String> names=tabs.keys();names.hasNext();) {
+                    String name=names.next();JSONObject look=tabs.optJSONObject(name);
+                    if(look==null||name.length()>Sections.NAME_MOST)continue;
+                    rows.put(name,new TabLooks.Look(look.has("lines")?look.optBoolean("lines",true):null,look.has("rung")?Reading.stored(look.optLong("rung",Reading.NONE)):null,look.optBoolean("numbers",false)));
+                }
+                TabLooks kept=TabLooks.from(rows);
+                if(!kept.isEmpty())tabLooks.put(n.id,kept);
+            }
             // And how strongly its colour landed there (decision 107), written once the note is: a save does not say it.
             if(replacing)n.tone=o.optInt("tone",Tint.USUAL);
             if(replacing){n.colourDecided=Math.max(0L,o.optLong("colourDecided",0L));n.toneDecided=Math.max(0L,o.optLong("toneDecided",0L));}
@@ -11166,6 +11432,8 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
                 db.delete("notes",null,null);
                 // A backup carries no writers, so its notes are nobody's: none of what was here is drawn over them.
                 db.delete("writers",null,null);
+                // And every tab's look, which the backup's notes bring their own of.
+                db.delete("tab_looks",null,null);
                 // Collections and books are left as the move to things left them, unread: only things are what is here.
                 db.delete("things",null,null);
             }
@@ -11193,6 +11461,7 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
                 db.update("notes",v,"id=?",new String[]{look[0]});
             }
             for(Held file:arriving)keep(db,file);
+            for(Map.Entry<String,TabLooks> one:tabLooks.entrySet())writeTabLooks(db,one.getKey(),one.getValue());
             long tabsAt=System.currentTimeMillis();
             for(Map.Entry<String,String> one:tabbed.entrySet())
                 db.execSQL("INSERT OR REPLACE INTO filetab(id,tab,at) VALUES(?,?,?)",new Object[]{one.getKey(),one.getValue(),tabsAt});

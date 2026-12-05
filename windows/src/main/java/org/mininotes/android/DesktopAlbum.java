@@ -393,7 +393,7 @@ final class DesktopAlbum {
     /** After a menu: the pictures still in the folder, read on the disk, and the viewer told. */
     private static void stillThere(Desktop pad,String folder,Viewer viewer) {
         if(viewer==null||viewer.getParent()==null)return;
-        pad.disk.submit(()->{java.util.Set<String> ids=new java.util.HashSet<>();for(NoteStore.Held one:pad.store.notAway(pad.store.filesOf(NoteStore.Branch.Kind.COLLECTION,folder)))ids.add(one.id);return ids;},
+        pad.disk.submit(()->{java.util.Set<String> ids=new java.util.HashSet<>();for(NoteStore.Held one:pad.store.notAway(pad.store.picturesShownIn(folder,System.currentTimeMillis())))ids.add(one.id);return ids;},
             ids->{if(viewer.getParent()!=null)viewer.without(ids);},pad::failed);
     }
     /** Esc, or a note opened: the viewer closed where one is up. Whether it was. */

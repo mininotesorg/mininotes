@@ -53,6 +53,27 @@ final class Album {
         return out;
     }
 
+    /**
+     * The pictures of a folder that is not shown as an album, in the order the folder shows them (its lines): what a picture
+     * opened from it is browsed among, the next a swipe or an arrow away (the owner, 2026-12-01: "swipe between pictures opened
+     * from a folder"; decision 365). One put away or shown elsewhere is not among them.
+     */
+    static List<NoteStore.Held> shownInOrder(List<NoteStore.Held> files,List<NoteStore.Branch> lines) {
+        java.util.Map<String,NoteStore.Held> byId=new java.util.HashMap<>();
+        for(NoteStore.Held one:files)if(picture(one.name,one.kind))byId.put(one.id,one);
+        List<NoteStore.Held> out=new ArrayList<>();
+        for(NoteStore.Branch one:lines)if(one.kind==NoteStore.Branch.Kind.FILE){NoteStore.Held held=byId.remove(one.id);if(held!=null)out.add(held);}
+        return out;
+    }
+    /** Where a file is among these, or -1. */
+    static int at(List<NoteStore.Held> pictures,String id){for(int i=0;i<pictures.size();i++)if(pictures.get(i).id.equals(id))return i;return -1;}
+    /**
+     * Whether a file opens in Mininotes' own viewer, among the pictures shown beside it: a picture kept with a folder, in Temp
+     * or on Home (the owner, 2026-12-04, of Temp: "when I open one, I cant swipe right or left to see the other"; decision
+     * 373). One kept with a note opens as it always did.
+     */
+    static boolean browsed(NoteStore.Held file){return file!=null&&file.held==NoteStore.Branch.Kind.COLLECTION&&picture(file.name,file.kind);}
+
     /** What the folder holds besides its pictures, in its own order, drawn under them as it always draws it: nothing is hidden. */
     static List<NoteStore.Branch> others(List<NoteStore.Branch> lines,List<NoteStore.Held> pictures) {
         Set<String> in=new java.util.HashSet<>();for(NoteStore.Held one:pictures)in.add(one.id);

@@ -1014,10 +1014,10 @@ final class HomeScreen {
             String in=where.get();
             if(in!=null&&!NoteStore.home(in)&&!MainActivity.takesNew(in)&&a.store.album(in)){a.heldMenu(v,null,"Add photos…",(Runnable)()->a.addPhotos(in),
                 "Take a photo",(Runnable)()->a.takePhoto(in),null,"Note",(Runnable)()->newNote(in),"Folder",(Runnable)()->newCollection(in),
-                "Record a note",(Runnable)()->recordNote(in),"From this device…",(Runnable)()->a.fromThisDevice(in),null,"From another device…",(Runnable)a::addFromSomeone);return;}
+                "Record a note",(Runnable)()->recordNote(in),"From this device…",(Runnable)()->a.fromThisDevice(in),"Paste",(Runnable)()->a.pasteInto(in),null,"From another device…",(Runnable)a::addFromSomeone);return;}
             a.heldMenu(v,null,"Note",(Runnable)()->newNote(where.get()),"Folder",(Runnable)()->newCollection(where.get()),
             "Take a photo",(Runnable)()->a.takePhoto(where.get()),"Record a note",(Runnable)()->recordNote(where.get()),
-            "From this device…",(Runnable)()->a.fromThisDevice(where.get()),null,"From another device…",(Runnable)a::addFromSomeone);});
+            "From this device…",(Runnable)()->a.fromThisDevice(where.get()),"Paste",(Runnable)()->a.pasteInto(where.get()),null,"From another device…",(Runnable)a::addFromSomeone);});
         return plus;
     }
 
@@ -1490,7 +1490,10 @@ final class HomeScreen {
             tile.setContentDescription(branch.name+", "+branch.detail+". Tap to put it back"+(bin?" or delete it for good":""));
             tile.setTag(branch);
             tile.setOnClickListener(v->a.awaySheet(v,branch,bin));
-            tile.setOnLongClickListener(v->{a.awaySheet(v,branch,bin);return true;});
+            // In the bin, held and moved it is carried out, to be put back where it is let go (decision 369); held still, the
+            // same menu as a tap (MainActivity.heldFor).
+            if(bin)a.grabbable(tile,branch);
+            else tile.setOnLongClickListener(v->{a.awaySheet(v,branch,bin);return true;});
             return tile;
         }
         tile.setContentDescription(said(branch));
@@ -1796,7 +1799,7 @@ final class HomeScreen {
             case PAGE: openNote(branch.id);return;
             // New and not opened yet: what it is and what to do with it, before anything opens (the owner, 2026-10-16: "to
             // prevent opening it first, clicking it should provide all the needed information for the person to decide").
-            case FILE: if(branch.fresh)fileMenu(a.getWindow().getDecorView(),branch);else openFile(branch);return;
+            case FILE: if(branch.fresh)fileMenu(a.getWindow().getDecorView(),branch);else tapFile(branch);return;
             case FAVOURITES: folder.openFavourites();return;
             case ARCHIVE: case BIN: case TOOLS: case TEMP: case RECENT: case OPEN: case SHARED: folder.openPlace(branch);return;
             case WAITING: waiting(branch);return;
@@ -1839,6 +1842,34 @@ final class HomeScreen {
         },held->{
             if(held==null){a.alert("That file is not here any more.");refresh();return;}
             a.openFile(held);
+            if(file.fresh)a.refresh();
+        },e->a.alert(MainActivity.READ_FAILED));
+    }
+
+    /**
+     * A file tapped: a picture kept in a folder opens here, large, with the folder's other pictures a swipe away, in the order
+     * the folder shows them (the owner, 2026-12-01: "swipe between pictures opened from a folder"; decision 365), as an
+     * album's always did; its menu still opens it in another app. Anything else is handed to what opens it.
+     */
+    void tapFile(final NoteStore.Branch file) {
+        a.background.submit(()->{
+            NoteStore.Held held=a.store.file(file.id);
+            if(!Album.browsed(held)||held.bytes>PhoneAlbum.MOST)return null;
+            if(held.fresh)a.store.opened(file.id);
+            // Among the pictures of where it is shown: its folder, Temp, or Home (decision 373).
+            String place=a.store.shownWhere(held);long now=System.currentTimeMillis();
+            Map<String,NoteStore.Branch> byId=new java.util.HashMap<>();for(NoteStore.Branch one:a.store.shownIn(place,now))byId.put(one.id,one);
+            List<PhoneAlbum.Picture> all=new ArrayList<>();int at=-1;
+            for(NoteStore.Held one:a.store.picturesShownIn(place,now)) {
+                if(one.id.equals(held.id))at=all.size();
+                all.add(new PhoneAlbum.Picture(byId.get(one.id),one));
+            }
+            return at<0?null:new Object[]{all,at,place};
+        },got->{
+            if(got==null){openFile(file);return;}
+            @SuppressWarnings("unchecked") List<PhoneAlbum.Picture> all=(List<PhoneAlbum.Picture>)got[0];
+            PhoneAlbum.open(a,all,(Integer)got[1]);
+            if(a.viewer!=null)a.viewer.folder=(String)got[2];
             if(file.fresh)a.refresh();
         },e->a.alert(MainActivity.READ_FAILED));
     }
@@ -1949,7 +1980,7 @@ final class HomeScreen {
         // Several of the place's files ticked at once, then copied together, as a note's attachments are (the owner, 2026-11-07:
         // "we should be able to select multiple elements like images in Temp to be able to copy them all at once").
         final Several.Place place=placeShown();
-        if(place!=Several.Place.NONE)sheet.row("Choose several…",()->chooseFiles(place,folder.id(),file));
+        if(place!=Several.Place.NONE)sheet.row("Choose several…",()->chooseSeveral(place,folder.id(),file));
         sheet.row(Parlons.SEND,()->withHeld(file,held->a.sendWithParlons(held.id,held.name,held.kind)));
         sheet.row("Send with another app…",()->withHeld(file,held->a.sendWithApp(held.id,held.name,held.kind)));
         sheet.row("Save on my phone…",()->withHeld(file,held->a.saveCopyOf(held.id,held.name,held.kind)));
@@ -1972,7 +2003,7 @@ final class HomeScreen {
     }
 
     /** Where the file's menu is opened: Home, or the card open over it (see Several.place). */
-    private Several.Place placeShown() {
+    Several.Place placeShown() {
         MainActivity.Step end=a.trail.isEmpty()?null:a.trail.get(a.trail.size()-1);
         return Several.place(showing(),folder.isOpen()&&a.trail.size()>1&&end!=null?end.kind:null);
     }
@@ -1982,7 +2013,13 @@ final class HomeScreen {
      * nor its folders), read as that place is read to be drawn, ticked in a list as a note's attachments are (decision 208),
      * the one held ticked already and Select all first. Copy is the one primary; More… has the rest, each on all those ticked.
      */
-    private void chooseFiles(final Several.Place place,final String folderId,final NoteStore.Branch held) {
+    /**
+     * From 0.4.066 the notes of the place are listed with its files (the owner, 2026-12-01: "long press to select several
+     * elements and copy them"; decision 366), and a note's own held menu has Choose several… too. Copy puts them all on the
+     * clipboard, a note as its Markdown file, for another app, or for Paste in another folder of Mininotes, where a note
+     * copied is a note again. With a note among those ticked, More… has Move to bin only, as the PC's menu on several has.
+     */
+    void chooseSeveral(final Several.Place place,final String folderId,final NoteStore.Branch held) {
         a.background.submit(()->{
             List<NoteStore.Branch> shown;
             switch(place) {
@@ -1990,33 +2027,51 @@ final class HomeScreen {
                 case FOLDER: shown=a.store.contents(folderId);break;
                 default: shown=a.store.contents(Things.HOME);
             }
-            List<NoteStore.Branch> lines=Several.listed(shown,one->one.kind==NoteStore.Branch.Kind.FILE&&!one.asking,one->one.id,held);
-            List<NoteStore.Held> files=new ArrayList<>();
-            for(NoteStore.Branch one:lines){NoteStore.Held kept=a.store.file(one.id);if(kept!=null)files.add(kept);}
-            return files;
-        },files->{
-            if(files.isEmpty()){a.alert("That file is not here any more.");refresh();return;}
-            final boolean[] ticked=Several.ticks(files,one->one.id,held.id);
-            final CharSequence[] names=new CharSequence[files.size()+1];
+            List<NoteStore.Branch> lines=Several.listed(shown,one->Several.copied(one.kind)&&!one.asking,one->one.id,held);
+            List<NoteStore.Branch> there=new ArrayList<>();Map<String,NoteStore.Held> files=new HashMap<>();
+            for(NoteStore.Branch one:lines) {
+                if(one.kind==NoteStore.Branch.Kind.PAGE){there.add(one);continue;}
+                NoteStore.Held kept=a.store.file(one.id);if(kept!=null){files.put(one.id,kept);there.add(one);}
+            }
+            return new Object[]{there,files};
+        },got->{
+            @SuppressWarnings("unchecked") final List<NoteStore.Branch> there=(List<NoteStore.Branch>)got[0];
+            @SuppressWarnings("unchecked") final Map<String,NoteStore.Held> kept=(Map<String,NoteStore.Held>)got[1];
+            if(there.isEmpty()){a.alert("That file is not here any more.");refresh();return;}
+            final boolean[] ticked=Several.ticks(there,one->one.id,held.id);
+            final CharSequence[] names=new CharSequence[there.size()+1];
             names[0]=Say.t("Select all");
-            for(int i=0;i<files.size();i++)names[i+1]=files.get(i).name+"  ·  "+Attachment.size(files.get(i).bytes);
+            for(int i=0;i<there.size();i++){NoteStore.Branch one=there.get(i);NoteStore.Held file=kept.get(one.id);
+                names[i+1]=file!=null?file.name+"  ·  "+Attachment.size(file.bytes):(one.name==null||one.name.trim().isEmpty()?Say.t("Untitled note"):one.name)+"  ·  "+Say.t("Note");}
             final AlertDialog[] box={null};
-            box[0]=a.new Box().setTitle("Choose files")
+            box[0]=a.new Box().setTitle("Choose several")
                 .setMultiChoiceItems(names,ticked,(d,which,on)->{
                     Several.tick(ticked,which,on);
                     android.widget.ListView list=box[0].getListView();
                     for(int i=0;i<ticked.length;i++)list.setItemChecked(i,ticked[i]);
                 })
-                .setPositiveButton("Copy",(d,w)->{List<NoteStore.Held> them=Several.chosen(files,ticked);if(!them.isEmpty())a.copyFiles(them);})
-                .setNeutralButton("More…",(d,w)->{List<NoteStore.Held> them=Several.chosen(files,ticked);if(!them.isEmpty())moreFor(them);})
+                .setPositiveButton("Copy",(d,w)->{List<NoteStore.Branch> them=Several.chosen(there,ticked);if(!them.isEmpty())a.copyThings(files(them,kept),notes(them));})
+                .setNeutralButton("More…",(d,w)->{List<NoteStore.Branch> them=Several.chosen(there,ticked);if(!them.isEmpty())moreFor(files(them,kept),notes(them));})
                 .setNegativeButton("Cancel",null).create();
             box[0].show();
         },e->a.alert(MainActivity.READ_FAILED));
     }
+    private static List<NoteStore.Held> files(List<NoteStore.Branch> chosen,Map<String,NoteStore.Held> kept) {
+        List<NoteStore.Held> out=new ArrayList<>();for(NoteStore.Branch one:chosen){NoteStore.Held file=kept.get(one.id);if(file!=null)out.add(file);}return out;
+    }
+    private static List<NoteStore.Branch> notes(List<NoteStore.Branch> chosen) {
+        List<NoteStore.Branch> out=new ArrayList<>();for(NoteStore.Branch one:chosen)if(one.kind==NoteStore.Branch.Kind.PAGE)out.add(one);return out;
+    }
 
     /** More…, from Choose several…: the rest of what a file's menu does that can be done to several at once. */
-    private void moreFor(final List<NoteStore.Held> files) {
+    private void moreFor(final List<NoteStore.Held> files,final List<NoteStore.Branch> notes) {
         MainActivity.Sheet sheet=a.new Sheet();
+        if(!notes.isEmpty()) {
+            // A note among them: only what a note and a file both do.
+            sheet.row("Move to bin",()->binSeveral(files,notes));
+            sheet.show(a.getWindow().getDecorView());
+            return;
+        }
         sheet.row("Send with another app…",()->a.sendWithApp(files));
         sheet.row("Save on my phone…",()->a.saveCopiesOf(files));
         List<Uri> lent=new ArrayList<>();for(NoteStore.Held one:files)lent.add(Lending.of(one.id));
@@ -2038,6 +2093,20 @@ final class HomeScreen {
             a.toast(files.size()==1?Say.t("“{0}” is in the bin",files.get(0).name):Say.t("{0} files are in the bin",String.valueOf(files.size())));
             a.refresh();
         },e->a.alert("Could not move those files to the bin. Nothing was changed."));
+    }
+
+    /** Notes and files ticked, in the bin together, each as its own Move to bin puts it, their spots on Home left empty. */
+    private void binSeveral(final List<NoteStore.Held> files,final List<NoteStore.Branch> notes) {
+        Set<String> leaving=new HashSet<>();for(NoteStore.Held one:files)leaving.add(one.id);for(NoteStore.Branch one:notes)leaving.add(one.id);
+        holdOthers(leaving);
+        a.background.submit(()->{
+            for(NoteStore.Held one:files)a.store.putAway(NoteStore.Branch.Kind.FILE,one.id,true,true);
+            for(NoteStore.Branch one:notes)a.store.putAway(NoteStore.Branch.Kind.PAGE,one.id,true,true);
+            return null;},done->{
+            for(String id:leaving)forget(id);
+            a.toast(Say.t("{0} moved to the bin",String.valueOf(leaving.size())));
+            a.refresh();
+        },e->a.alert("Could not put that in the bin. Nothing was changed."));
     }
 
     /** One kept file, read from the notebook, for what needs more of it than its line says. */
@@ -2236,7 +2305,10 @@ final class HomeScreen {
     private boolean dragged(View on,DragEvent event) {
         switch(event.getAction()) {
             case DragEvent.ACTION_DRAG_STARTED: stopScroll();carriedFrom=null;carriedFrom=from();outOf=homeGrid(carriedFrom)?Things.HOME:carriedFrom!=null&&folder.isOpen()?folder.id():null;
-                if(a.dragging!=null)showStrip(a.dragging);
+                // Picked up in the bin's card: put back where it is let go, and nothing of the strip is for it (decision 369).
+                fromBin=carriedFrom!=null&&carriedFrom==folder.grid&&folder.isOpen()&&folder.inBin();
+                if(fromBin)outOf=NoteStore.BIN;
+                if(a.dragging!=null&&!fromBin)showStrip(a.dragging);
                 return a.dragging!=null;
             case DragEvent.ACTION_DRAG_LOCATION:
                 // Over the strip of what can be done to it: that, and nothing under it (decision 90).
@@ -2388,6 +2460,8 @@ final class HomeScreen {
             across(under==null?null:under.canvas,gridScroll,under,x,y);
         }
         else if(zone==Grid.Zone.CARD&&folder.amongFavourites()&&from()==folder.grid)reorderOver(x,y);
+        // Over the bin's own card, what came out of it goes nowhere.
+        else if(zone==Grid.Zone.CARD&&fromBin&&folder.inBin()){a.markOnto(null);aim(null,null);}
         else if(zone==Grid.Zone.CARD&&!folder.amongFavourites()) {
             // Held on ‹ and the collection above, in a card inside another: up a level. Out of the card is Home.
             if(folder.back!=null&&inside(folder.back,x,y)&&!folder.listing()){a.markOnto(null);aim(null,null);
@@ -2404,6 +2478,10 @@ final class HomeScreen {
      * on a phone's own home screen. What it came out of, for whether letting go moves it into something else.
      */
     private String outOf,springKey,springAt;private Runnable springDo;
+    /** Whether what is carried was picked up in the bin's card (decision 369). */
+    private boolean fromBin;
+    /** Whether a tile is one of the bin's, in its card: held, its menu is the bin's own. */
+    boolean inBinCard(View tile){return tile!=null&&folder.isOpen()&&folder.inBin()&&folder.grid!=null&&tile.getParent()==folder.grid;}
     private final Runnable springing=this::sprung;
     private void sprung(){if(android.util.Log.isLoggable("MininotesCarry",android.util.Log.DEBUG))android.util.Log.d("MininotesCarry","held: "+springAt);
         Runnable then=springDo;springAt=null;if(a.dragging!=null&&then!=null)then.run();}
@@ -2429,7 +2507,7 @@ final class HomeScreen {
      */
     private boolean cardEntered=true;
     private void outOfCard(float x,float y) {
-        if(!folder.isOpen()||folder.aside()||folder.listing()||from()==null||folder.card==null)return;
+        if(!folder.isOpen()||folder.aside()||folder.listing()&&!fromBin||from()==null||folder.card==null)return;
         boolean outside=!rect(folder.card).contains((int)x,(int)y);
         // A card opened under the finger waits for it to have been over the card before stepping aside.
         if(!outside)cardEntered=true;
@@ -2477,12 +2555,19 @@ final class HomeScreen {
             if(Grid.tool(a.dragging.kind)&&homeGrid(in)){a.markOnto(laid.icons.get(there));aim(null,null);return;}
             if(!Grid.place(a.dragging.kind)){a.markOnto(null);aim(null,null);springKey="in:"+NoteStore.TOOLS;springDo=()->{cardEntered=false;folder.openPlace(tools);};return;}
         }
-        Grid.LetGo does=at==null||(there!=null&&held==null)?Grid.LetGo.BACK:Grid.letGo(a.dragging.kind,held==null?null:held.kind,a.dragging.id.equals(there));
+        Grid.LetGo does=at==null||(there!=null&&held==null)?Grid.LetGo.BACK
+            :fromBin?Grid.outOfBin(a.dragging.kind,held==null?null:held.kind):Grid.letGo(a.dragging.kind,held==null?null:held.kind,a.dragging.id.equals(there));
         if(does==Grid.LetGo.MERGE||does==Grid.LetGo.INTO||does==Grid.LetGo.AWAY) {
             a.markOnto(laid.icons.get(there));aim(null,null);
             if(does==Grid.LetGo.INTO&&held.kind==NoteStore.Branch.Kind.COLLECTION) {
                 final NoteStore.Branch opening=held;final boolean onHome=homeGrid(in);
                 springKey="in:"+held.id;springDo=()->{if(folder.isOpen()&&opening.id.equals(folder.id()))return;if(onHome){cardEntered=false;folder.open(opening);}else folder.into(opening);};
+            }
+            // Temp opens under a hold as a folder does, so the thing can be let go in it or on a folder it holds (the owner,
+            // 2026-12-04, of a note held over Temp: "the folder should open so that we can decide where we drop it"; decision 374).
+            else if(does==Grid.LetGo.AWAY&&held.kind==NoteStore.Branch.Kind.TEMP&&homeGrid(in)&&!fromBin) {
+                final NoteStore.Branch temp=held;
+                springKey="in:"+NoteStore.TEMP;springDo=()->{if(folder.isOpen()&&folder.inTemp())return;cardEntered=false;folder.openPlace(temp);};
             }
             return;
         }
@@ -2500,6 +2585,10 @@ final class HomeScreen {
         boolean fromFavourites=came!=null&&came==folder.grid&&folder.amongFavourites();
         light(Grid.Zone.NONE);
         if(carried==null)return false;
+        // Out of the bin: put back as it is moved, in the one writing, so a move refused or not wanted leaves it in the bin.
+        final boolean bin=fromBin;
+        final Runnable back=bin?()->a.store.restore(carried.kind,carried.id):null;
+        if(bin&&zone==Grid.Zone.DOCK){stale=true;return true;}
         // Wherever a drop does nothing, Home is drawn again as it is: icons parted on the way there close up again.
         if(zone==Grid.Zone.DOCK) {
             if(!Grid.docks(carried.kind)){stale=true;a.toast("Only a note or a folder goes in the dock");return true;}
@@ -2525,10 +2614,19 @@ final class HomeScreen {
             }
         }
         // What a place only lists - Temp, Recent, Tools - is not moved from there: it stays where it really is.
-        if(came==folder.grid&&folder.listing()){stale=true;return true;}
+        if(came==folder.grid&&folder.listing()&&!bin){stale=true;return true;}
         boolean inCard=zone==Grid.Zone.CARD,onHome=zone==Grid.Zone.HOME||zone==Grid.Zone.UP;
+        // Let go over the bin's own card: it stays in the bin.
+        if(bin&&inCard&&folder.inBin()){stale=true;return true;}
         // Let go on Home round the card, which stepped aside or not: the card goes once the thing is there.
         final Runnable leftCard=onHome&&folder.isOpen()?folder::close:null;
+        // Let go in Temp's card, opened under the hold (decision 374): into Temp, asked for how long as on its icon; on a folder
+        // Temp holds, into that folder, below.
+        if(inCard&&folder.inTemp()) {
+            NoteStore.Branch onto=target!=null&&target.getTag() instanceof NoteStore.Branch?(NoteStore.Branch)target.getTag():null;
+            if(bin){stale=true;return true;}
+            if(onto==null||onto.kind!=NoteStore.Branch.Kind.COLLECTION){stale=true;if(homeGrid(came))holdOthers(carried.id);a.intoTemp(carried);return true;}
+        }
         if(target!=null&&target.getTag() instanceof NoteStore.Branch) {
             NoteStore.Branch onto=(NoteStore.Branch)target.getTag();
             String container=inCard?folder.id():Things.HOME;
@@ -2541,7 +2639,7 @@ final class HomeScreen {
             if(does==Grid.Onto.AWAY&&onto.kind==NoteStore.Branch.Kind.TEMP){stale=true;a.intoTemp(carried);}
             else if(does==Grid.Onto.AWAY)away(carried,onto.kind==NoteStore.Branch.Kind.BIN);
             else if(does==Grid.Onto.MERGE)merge(carried,onto,container,inCard);
-            else into(carried,onto.id,onto.name,onto.kind,leftCard,null);
+            else into(carried,onto.id,onto.name,onto.kind,leftCard,back);
             return true;
         }
         if(!inCard&&!onHome){stale=true;return true;}
@@ -2562,7 +2660,8 @@ final class HomeScreen {
                 if(cells!=null)there=()->a.store.place(lines,cells);
             }
         }
-        into(carried,dest,inCard?folder.name():"Home",NoteStore.Branch.Kind.COLLECTION,leftCard,there);
+        final Runnable put=there;
+        into(carried,dest,inCard?folder.name():"Home",NoteStore.Branch.Kind.COLLECTION,leftCard,back==null?there:()->{back.run();if(put!=null)put.run();});
         return true;
     }
 
@@ -2619,7 +2718,7 @@ final class HomeScreen {
         hideStrip();
         cancelEdge();turnedHere=false;carriedFrom=null;
         folder.stepAside(false);
-        desk.removeCallbacks(springing);springAt=null;springKey=null;springDo=null;outOf=null;cardEntered=true;
+        desk.removeCallbacks(springing);springAt=null;springKey=null;springDo=null;outOf=null;fromBin=false;cardEntered=true;
         light(Grid.Zone.NONE);a.markOnto(null);aim(null,null);zone=Grid.Zone.NONE;
         if(a.lifted!=null)a.lifted.setVisibility(View.VISIBLE);
         if(a.lifted!=null)a.releaseHold(a.lifted);

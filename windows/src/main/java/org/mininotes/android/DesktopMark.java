@@ -275,6 +275,33 @@ final class DesktopMark implements Icon {
         line.revalidate();line.repaint();
     }
 
+    /**
+     * Everybody the note reaches folded into one round, their count in it (decision 371): a click unfolds them into the
+     * rounds they were, each with its menu, and the + that adds somebody.
+     */
+    static JComponent folded(int count,int side,Runnable unfold) {
+        String said=String.valueOf(count);
+        JLabel round=new JLabel(new Icon(){
+            public int getIconWidth(){return side+2;}
+            public int getIconHeight(){return side+2;}
+            public void paintIcon(Component c,Graphics g0,int x,int y) {
+                Graphics2D g=(Graphics2D)g0.create();g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
+                g.setColor(DesktopUi.mix(DesktopUi.CARD,DesktopUi.INK,0.12f));g.fill(new Ellipse2D.Float(x,y,side,side));
+                g.setColor(DesktopUi.INK);g.setFont(DesktopUi.BODY.deriveFont(Font.BOLD,side*(said.length()>2?0.34f:0.44f)));FontMetrics m=g.getFontMetrics();
+                g.drawString(said,x+(side-m.stringWidth(said))/2f,y+(side-m.getHeight())/2f+m.getAscent());
+                g.dispose();
+            }
+        });
+        round.setName("peopleFolded");
+        round.setBorder(BorderFactory.createEmptyBorder(0,0,0,4));
+        round.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        String everybody=Say.t("Everybody it reaches: {0}",String.valueOf(count));
+        round.setToolTipText(everybody);round.getAccessibleContext().setAccessibleName(everybody);
+        round.addMouseListener(new java.awt.event.MouseAdapter(){@Override public void mouseClicked(java.awt.event.MouseEvent e){unfold.run();}});
+        return round;
+    }
+
     /** The +N round after the few drawn: a click lists everybody the note reaches, each line that person's round. */
     private static JComponent more(List<SyncStatus.Person> who,int hidden,int side,java.util.function.Consumer<SyncStatus.Person> notLinked,
                                    java.util.function.BiConsumer<SyncStatus.Person,Component> linked,java.util.function.ToIntFunction<SyncStatus.Person> ink) {

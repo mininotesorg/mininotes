@@ -187,6 +187,59 @@ final class Pad extends EditText {
         // the length filters.
         setFilters(new android.text.InputFilter[]{(source,start,end,dest,dstart,dend)->
             putting||!LineEnds.other(source.subSequence(start,end))?null:LineEnds.plain(source.subSequence(start,end))});
+        // Enter at the end of a list's line: the next number or the same mark starts the new line; on an item with nothing after
+        // its number, the list ends and the number goes (Numbering; a person on Parlons!, 2026-11-15, "is it possible to get
+        // sequence number automatically?"). Only a line end typed alone, at the end of its line, never one put or pasted.
+        addTextChangedListener(new TextWatcher() {
+            int enteredAt=-1;boolean listing;
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count) {
+                enteredAt=!listing&&!putting&&before==0&&count==1&&s.charAt(start)=='\n'&&(start+1>=s.length()||s.charAt(start+1)=='\n')?start:-1;
+            }
+            @Override public void afterTextChanged(Editable e) {
+                int at=enteredAt;enteredAt=-1;
+                if(at<0||at>=e.length()||e.charAt(at)!='\n')return;
+                int lineStart=at;while(lineStart>0&&e.charAt(lineStart-1)!='\n')lineStart--;
+                Numbering.Next next=Numbering.enter(e.subSequence(lineStart,at).toString());
+                if(next.ends==0&&next.start.isEmpty())return;
+                listing=true;
+                try {
+                    if(next.ends>0){e.delete(at-next.ends,at+1);setSelection(Math.max(0,at-next.ends));}
+                    else{e.insert(at+1,next.start);setSelection(at+1+next.start.length());}
+                } finally{listing=false;}
+            }
+        });
+        // Words typed on a picture's own line, just after it or just before it, go on a line of their own, as on the PC
+        // (decision 353): on the picture's line they turned it into words, which showed as its raw line until the letter was
+        // taken out again. Only where the line is drawn as a picture: one whose file is not here is words, and typing there is.
+        addTextChangedListener(new TextWatcher() {
+            int at=-1,length,side;boolean moving;
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count) {
+                at=-1;
+                if(moving||putting||before!=0||count<=0||!(s instanceof Spanned))return;
+                if(android.text.TextUtils.indexOf(s,'\n',start,start+count)>=0)return;
+                int lineStart=start;while(lineStart>0&&s.charAt(lineStart-1)!='\n')lineStart--;
+                int lineEnd=start+count;while(lineEnd<s.length()&&s.charAt(lineEnd)!='\n')lineEnd++;
+                String without=s.subSequence(lineStart,start).toString()+s.subSequence(start+count,lineEnd);
+                if(!PictureLines.isLine(without.strip()))return;
+                if(((Spanned)s).getSpans(lineStart,lineEnd,PictureSpans.Shown.class).length==0)return;
+                at=start;length=count;side=start==lineStart?-1:1;
+            }
+            @Override public void afterTextChanged(Editable e) {
+                int where=at;at=-1;
+                if(where<0||where+length>e.length())return;
+                moving=true;
+                try {
+                    if(side<0){e.insert(where+length,"\n");setSelection(where+length);}
+                    else {
+                        String typed=e.subSequence(where,where+length).toString();e.delete(where,where+length);
+                        int lineEnd=where;while(lineEnd<e.length()&&e.charAt(lineEnd)!='\n')lineEnd++;
+                        e.insert(lineEnd,"\n"+typed);setSelection(lineEnd+1+typed.length());
+                    }
+                } finally{moving=false;}
+            }
+        });
         coasting=new OverScroller(c);
         // Before anybody else's watcher: whoever reads the page after a keystroke reads runs that already fit it.
         addTextChangedListener(new TextWatcher() {
@@ -228,18 +281,25 @@ final class Pad extends EditText {
     private int furthest() {
         if(getLayout()==null)return 0;
         int paper=paperBelow&&getKeyListener()!=null&&isEnabled()?BlankLines.paperBelow(getHeight()-getTotalPaddingTop()-getTotalPaddingBottom(),getLineHeight()):0;
-        return Math.max(0,getLayout().getHeight()+getTotalPaddingTop()+getTotalPaddingBottom()-getHeight()+paper);
+        // And as far as a picture in a box reaches under the last line (decision 375), so all of it can be brought into view.
+        return Math.max(0,getLayout().getHeight()+getTotalPaddingTop()+getTotalPaddingBottom()-getHeight()+Math.max(paper,under));
     }
+    /** How far under the last line of words something laid over the page reaches (BoxLayer: a picture in a box). */
+    int under;
 
     /** Whether this page has paper under its writing: a note's page, where a tap on it makes the lines (MainActivity.reachLine). */
     boolean paperBelow;
+
+    /** Whether the finger that went down last stopped the page sliding: that tap was to stop it, not to write (BoxLayer). */
+    private boolean stopped;
+    boolean stoppedSliding(){return stopped;}
 
     /** Where a drag on the paper under the writing takes the page, once the editor has had its say; -1 for none. */
     private int dragTo=-1;
 
     @Override public boolean onTouchEvent(MotionEvent event) {
         // A finger on the page stops it where it is, the way a hand stops a sliding sheet.
-        if(event.getActionMasked()==MotionEvent.ACTION_DOWN&&!coasting.isFinished())coasting.forceFinished(true);
+        if(event.getActionMasked()==MotionEvent.ACTION_DOWN){stopped=!coasting.isFinished();if(stopped)coasting.forceFinished(true);}
         dragTo=-1;
         swipes.onTouchEvent(event);
         boolean took=super.onTouchEvent(event);
@@ -422,7 +482,12 @@ final class Pad extends EditText {
         for(Class<?> kind:new Class<?>[]{Bold.class,Italic.class,Under.class,Gone.class})
             had.addAll(java.util.Arrays.asList(text.getSpans(from,to,kind)));
         java.util.List<Object[]> wanted=new java.util.ArrayList<>();
-        for(Marks.Run local:Marks.of(text.subSequence(from,to))) {
+        CharSequence part=text.subSequence(from,to);
+        // A picture line's words are drawn as the picture (decision 353, PictureSpans): a mark in a file's name, IMG_1_2, is
+        // not a style there, and a style's hidden marks inside the picture would cut it in pieces.
+        boolean pictures=PictureLines.any(part.toString());
+        for(Marks.Run local:Marks.of(part)) {
+            if(pictures&&onPictureLine(part,local.open()))continue;
             Marks.Run run=new Marks.Run(local.style(),local.open()+from,local.start()+from,local.end()+from,local.close()+from);
             Class<?> style=run.style()==Marks.Style.BOLD?Bold.class:run.style()==Marks.Style.ITALIC?Italic.class:Under.class;
             wanted.add(new Object[]{style,run.start(),run.end()});
@@ -445,6 +510,13 @@ final class Pad extends EditText {
             Object span=kind==Bold.class?new Bold():kind==Italic.class?new Italic():kind==Under.class?new Under():new Gone();
             text.setSpan(span,(int)one[1],(int)one[2],Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
+    }
+
+    /** Whether a place in some words is on a picture line (PictureLines). */
+    private static boolean onPictureLine(CharSequence words,int at) {
+        String all=words.toString();
+        int start=all.lastIndexOf('\n',Math.max(0,at)-1)+1,end=all.indexOf('\n',Math.max(0,at));
+        return PictureLines.isLine(all.substring(start,end<0?all.length():end));
     }
 
     /**
@@ -523,6 +595,60 @@ final class Pad extends EditText {
         int length=getText().length();
         setSelection(Math.min(at[1],length),Math.min(at[2],length));
         hold(at[0],into);
+    }
+
+    /**
+     * The page kept at the line it shows now through a change the app makes itself (a picture made larger, moved or taken out,
+     * decision 353): putting words on a text field brings its cursor into view, and the cursor may be far from the picture. Asked
+     * before the change; what it gives back is run after it, as {@link #replace} does.
+     */
+    Runnable keepPlace() {
+        android.text.Layout out=getLayout();
+        if(out==null)return ()->{};
+        int y=getScrollY(),line=out.getLineForVertical(Math.max(0,y-getTotalPaddingTop()));
+        final int top=out.getLineStart(line),into=y-(out.getLineTop(line)+getTotalPaddingTop());
+        return ()->hold(top,into);
+    }
+
+    // ---- Backspace and Delete next to a picture (decision 353, PictureLines) ----------------------------------------------
+
+    /** What Backspace and Delete do next to a picture in the writing: true where they did it, false to do as usual. */
+    interface Deleting { boolean backspace(); boolean delete(); }
+    /** Set on a note's page; null elsewhere, where the keys do as they always did. */
+    Deleting deleting;
+
+    private boolean nothingChosen(){return getKeyListener()!=null&&getSelectionStart()>=0&&getSelectionStart()==getSelectionEnd();}
+
+    /** A keyboard's keys, on a phone with one, and what a soft keyboard sends as keys. */
+    @Override public boolean onKeyDown(int keyCode,KeyEvent event) {
+        if(deleting!=null&&nothingChosen()&&!event.isCtrlPressed()&&!event.isAltPressed()) {
+            if(keyCode==KeyEvent.KEYCODE_DEL&&deleting.backspace())return true;
+            if(keyCode==KeyEvent.KEYCODE_FORWARD_DEL&&deleting.delete())return true;
+        }
+        return super.onKeyDown(keyCode,event);
+    }
+
+    /** What most soft keyboards send for Backspace instead of a key: one letter before or after the cursor taken out. */
+    @Override public android.view.inputmethod.InputConnection onCreateInputConnection(android.view.inputmethod.EditorInfo info) {
+        android.view.inputmethod.InputConnection base=super.onCreateInputConnection(info);
+        if(base==null)return null;
+        return new android.view.inputmethod.InputConnectionWrapper(base,true) {
+            @Override public boolean deleteSurroundingText(int before,int after) {
+                if(pictureDeleted(before,after))return true;
+                return super.deleteSurroundingText(before,after);
+            }
+            @Override public boolean deleteSurroundingTextInCodePoints(int before,int after) {
+                if(pictureDeleted(before,after))return true;
+                return super.deleteSurroundingTextInCodePoints(before,after);
+            }
+        };
+    }
+
+    private boolean pictureDeleted(int before,int after) {
+        if(deleting==null||!nothingChosen())return false;
+        if(before==1&&after==0)return deleting.backspace();
+        if(before==0&&after==1)return deleting.delete();
+        return false;
     }
 
     /** The page put back at a place once it has been laid out, after whatever the text field did on its own. */
@@ -629,6 +755,47 @@ final class Pad extends EditText {
     private boolean lined=true;
     void lined(boolean on){if(lined!=on){lined=on;invalidate();}}
 
+    /**
+     * Whether each line with words has its number in the margin: the open tab's Line numbers (Numbering, TabLooks; a person on
+     * Parlons!, 2026-11-15: "is it possible to get sequence number automatically?"). The page moves right to make room for them.
+     */
+    private boolean numbered;
+    /** The numbers drawn, by line, worked out again only when the words change. */
+    private int[] counts;
+    private final Paint numberInk=new Paint(Paint.ANTI_ALIAS_FLAG);
+    void numbered(boolean on) {
+        if(numbered==on)return;
+        numbered=on;
+        int room=on?Math.round(30*getResources().getDisplayMetrics().density):0;
+        setPadding(room,getPaddingTop(),getPaddingRight(),getPaddingBottom());
+        invalidate();
+    }
+    /** What a line's number is drawn as, beside it in the margin, small and quiet, ending a little before the words. */
+    private void drawNumbers(Canvas canvas) {
+        android.text.Layout out=getLayout();
+        if(!numbered||out==null)return;
+        CharSequence text=getText();
+        if(counts==null)counts=Numbering.margin(text.toString());
+        numberInk.setColor(0xFF968C84);numberInk.setTextSize(getTextSize()*0.72f);numberInk.setTextAlign(Paint.Align.RIGHT);
+        float right=getScrollX()+getPaddingLeft()-6*getResources().getDisplayMetrics().density;
+        canvas.getClipBounds(clip);
+        int from=0;
+        for(int line=0;line<counts.length&&from<=text.length();line++) {
+            int end=android.text.TextUtils.indexOf(text,'\n',from);if(end<0)end=text.length();
+            if(counts[line]>0) {
+                int row=out.getLineForOffset(from);
+                float y=getTotalPaddingTop()+out.getLineBaseline(row);
+                if(y>=clip.top-getLineHeight()&&y<=clip.bottom+getLineHeight())canvas.drawText(String.valueOf(counts[line]),right,y,numberInk);
+            }
+            from=end+1;
+        }
+    }
+
+    @Override protected void onTextChanged(CharSequence text,int start,int before,int after) {
+        super.onTextChanged(text,start,before,after);
+        counts=null;
+    }
+
     @Override protected void onDraw(Canvas canvas) {
         int height=getLineHeight();
         if(height>0&&lined) {
@@ -641,5 +808,6 @@ final class Pad extends EditText {
             for(int y=first;y<bottom;y+=height)canvas.drawLine(0,y,getWidth(),y,rule);
         }
         super.onDraw(canvas);
+        drawNumbers(canvas);
     }
 }

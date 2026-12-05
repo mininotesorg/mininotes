@@ -295,7 +295,9 @@ final class DesktopDrops {
                 if(aim!=null) {
                     try {
                         BufferedImage picture=DesktopIconPicker.buffered((Image)support.getTransferable().getTransferData(DataFlavor.imageFlavor));
-                        if(picture!=null){SwingUtilities.invokeLater(()->pad.attachPicture(aim.note,aim.name,picture));return true;}
+                        // Pasted on the page itself: in the words where the cursor is, too (decision 353, docs/PICTURES.md).
+                        boolean inText=support.getComponent()==pad.page;
+                        if(picture!=null){SwingUtilities.invokeLater(()->pad.attachPicture(aim.note,aim.name,picture,inText));return true;}
                     } catch(Exception unreadable){pad.status.setText(Say.t("That picture could not be read from the clipboard"));return false;}
                 }
                 // On Home, in a folder or in Temp, wherever the keys were (the search, the tree): kept there (decision 233).
@@ -311,6 +313,10 @@ final class DesktopDrops {
                 Aim aim=aim(pad,support.getComponent(),support.isDrop()?support.getDropLocation().getDropPoint():null);
                 away(pad);
                 org.mininotes.desktop.platform.util.Log.i("Mininotes/Files",(support.isDrop()?"dropped: ":"pasted: ")+paths.size()+" files, to "+(aim.does==ATTACH?"a note":aim.does==KEEP?NoteStore.TEMP.equals(aim.note)?"Temp":"a folder or Home":"the Send box"));
+                // Let go on the open note's page: kept with the note, and its pictures put in the words where they were let go
+                // (decision 353, docs/PICTURES.md).
+                int inText=support.isDrop()&&aim.does==ATTACH?onPage(pad,support):-1;
+                if(inText>=0&&aim.note.equals(pad.noteShown())){SwingUtilities.invokeLater(()->pad.attach(aim.note,aim.name,paths,inText));return true;}
                 // After the drop has finished: a box opened inside it would hold Explorer's drag until it closed.
                 SwingUtilities.invokeLater(()->dropped(pad,aim,paths));
                 return true;
@@ -352,6 +358,21 @@ final class DesktopDrops {
         if(Attachment.pasted(false,words,true)!=Attachment.Pasted.PICTURE)return null;
         Aim aim=aim(pad,support.getComponent(),null);
         return aim.does==ATTACH?aim:null;
+    }
+
+    /**
+     * Where on the open note's page files were let go, as a place in its words, for the pictures among them to go there
+     * (decision 353); -1 where they were not let go on the page, or it cannot be written in.
+     */
+    static int onPage(Desktop pad,TransferHandler.TransferSupport support) {
+        if(!support.isDrop()||!pad.page.isEditable()||!pad.page.isShowing())return -1;
+        Component on=support.getComponent();
+        java.awt.Point at=support.getDropLocation().getDropPoint();
+        if(on==null||at==null)return -1;
+        java.awt.Point there=SwingUtilities.convertPoint(on,at,pad.page);
+        if(!new Rectangle(pad.page.getSize()).contains(there))return -1;
+        try{int offset=pad.page.viewToModel2D(there);return offset<0?-1:offset;}
+        catch(RuntimeException notLaidOut){return -1;}
     }
 
     /**

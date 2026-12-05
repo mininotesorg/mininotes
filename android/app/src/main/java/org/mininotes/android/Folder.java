@@ -77,6 +77,8 @@ final class Folder {
 
     /** Whether the card is the bin's, where things wait to be put back or deleted for good. */
     boolean inBin(){return a.trail.size()>1&&last().kind==NoteStore.Branch.Kind.BIN;}
+    /** Whether the card open is Temp's. */
+    boolean inTemp(){return a.trail.size()>1&&last().kind==NoteStore.Branch.Kind.TEMP;}
 
     /** The collection the card shows. */
     String id(){return a.trail.size()>1?last().id:Things.HOME;}
@@ -396,6 +398,11 @@ final class Folder {
             lines=Album.others(lines,shownPictures);
             java.util.Set<String> still=new java.util.HashSet<>();for(PhoneAlbum.Picture one:squares)still.add(one.held.id);
             if(a.viewer!=null)a.viewer.still(still);
+        }
+        // Not an album, and one of its pictures is open large (decision 365): one gone from the folder since is not browsed to.
+        else if(a.viewer!=null&&end.id.equals(a.viewer.folder)) {
+            java.util.Set<String> still=new java.util.HashSet<>();for(NoteStore.Branch one:lines)if(one.kind==NoteStore.Branch.Kind.FILE)still.add(one.id);
+            a.viewer.still(still);
         }
         pictures=squares;
         album.setVisibility(shownPictures!=null?View.VISIBLE:View.GONE);

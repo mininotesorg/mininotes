@@ -567,7 +567,8 @@ final class DesktopPrivate {
     private JPopupMenu thingMenu(PrivateSpace.Thing t) {
         JPopupMenu menu=new JPopupMenu();
         item(menu,"Open",()->openThing(t));
-        if(t.folder)item(menu,"Rename…",()->{String name=DesktopUi.ask(d.frame,"Rename folder","Name",t.title);if(name==null)return;shown.rename(t.id,name);write();draw();});
+        // A note too (decision 372): its title, as the field over its page sets it.
+        item(menu,"Rename…",()->{String name=DesktopUi.ask(d.frame,t.folder?"Rename folder":"Rename note","Name",t.title);if(name==null)return;shown.rename(t.id,name);write();draw();});
         menu.add(colours(t));
         menu.add(moveTo(t));
         menu.addSeparator();

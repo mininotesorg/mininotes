@@ -44,6 +44,18 @@ final class TabFiles {
     /** Whether the files are said under their tabs' names: only where the note has more than one tab. */
     static boolean headed(String body){return Sections.of(body).size()>1;}
 
+    /**
+     * The tabs something brought into a note is offered, as the strip calls them, in their order (the owner, 2026-12-01:
+     * "sharing a photo into a note with several tabs asks which tab"; decision 364): empty for a note with one tab, where
+     * there is nothing to ask and it goes in as it always did.
+     */
+    static List<String> asked(String body) {
+        List<Sections.Section> tabs=Sections.of(body);
+        List<String> names=new ArrayList<>();
+        if(tabs.size()>1)for(int i=0;i<tabs.size();i++)names.add(tabs.get(i).called(i));
+        return names;
+    }
+
     /** The files under one tab, in the order they were given. */
     static final class Group<T> {
         /** The tab's place among the note's tabs, and what the strip calls it. */

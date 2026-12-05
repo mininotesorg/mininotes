@@ -231,7 +231,8 @@ final class OverviewScreen {
             NoteStore.Note note=(NoteStore.Note)what;
             paper.setColor(Tint.over(note.colour,a.PAPER,a.wash(note.tone,0.12f,0.72f),a.darkPaper()));
             // Its title, or where it has none its first line, which is what it has always been known by; then what follows.
-            String body=note.body==null?"":note.body;
+            // The tab's words, a box's only where a tab has none (decision 352, Boxes.seenNote); a picture as its words (353).
+            String body=PictureLines.seenNote(note.body==null?"":note.body,Say.t(PictureLines.SAID));
             name=note.title==null?"":note.title.trim();
             if(name.isEmpty()){int line=body.indexOf('\n');name=(line<0?body:body.substring(0,line)).trim();body=line<0?"":body.substring(line+1);}
             if(name.isEmpty())name="Untitled";

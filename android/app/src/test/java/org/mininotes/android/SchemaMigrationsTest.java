@@ -605,6 +605,28 @@ public class SchemaMigrationsTest {
         assertFalse(upper.contains("DELETE ")||upper.contains("DROP "));
     }
 
+    @Test public void eachTabsLookIsATableOfItsOwnThatStartsEmpty() {
+        // Decision 349: every tab follows its note's lines and size until it is given its own; nothing already there changed.
+        assertTrue(SchemaMigrations.VERSION>=64);
+        String fresh=String.join(" ",SchemaMigrations.create()),step=String.join(" ",SchemaMigrations.upgrade(63,64));
+        for(String sql:new String[]{fresh,step})
+            assertTrue(sql.contains("CREATE TABLE IF NOT EXISTS tab_looks(note TEXT NOT NULL, tab TEXT NOT NULL, lines INTEGER, rung INTEGER, PRIMARY KEY(note,tab))"));
+        String upper=step.toUpperCase(java.util.Locale.ROOT);
+        assertFalse(upper.contains("UPDATE ")||upper.contains("DELETE ")||upper.contains("DROP ")||upper.contains("ALTER "));
+    }
+
+    @Test public void theHistoryKeepsHowLongThingsWaited() {
+        // Decision 355: one column, not known (-1) on every line already there, and a table of its own that starts empty.
+        assertTrue(SchemaMigrations.VERSION>=65);
+        String fresh=String.join(" ",SchemaMigrations.create()),step=String.join(" ",SchemaMigrations.upgrade(64,65));
+        for(String sql:new String[]{fresh,step}) {
+            assertTrue(sql.contains("ALTER TABLE history ADD COLUMN waited INTEGER NOT NULL DEFAULT -1"));
+            assertTrue(sql.contains("CREATE TABLE IF NOT EXISTS waiting(address TEXT NOT NULL, thing TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, since INTEGER NOT NULL, PRIMARY KEY(address,thing))"));
+        }
+        String upper=step.toUpperCase(java.util.Locale.ROOT);
+        assertFalse(upper.contains("UPDATE ")||upper.contains("DELETE ")||upper.contains("DROP "));
+    }
+
     @Test public void downgradeIsRefusedRatherThanRewritingTheNotebook() {
         try{SchemaMigrations.upgrade(SchemaMigrations.VERSION,1);fail("Accepted a downgrade");}
         catch(IllegalArgumentException expected){assertTrue(expected.getMessage().contains("newer version"));}

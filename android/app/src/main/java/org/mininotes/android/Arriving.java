@@ -124,6 +124,28 @@ final class Arriving {
     }
 
     /**
+     * The text to merge against where this device believes the two last agreed on a later revision than the sender says:
+     * the text at what this device believes, where the sender says its note held exactly that text; otherwise null, and the
+     * older of the two stays the base ({@link #agreed}).
+     *
+     * <p>The older is taken because a belief can be wrong: something sent that never arrived. While somebody types it is
+     * merely late. On 2026-11-24 the Pro was typing in a long note; the PC took its revision 10429, then a copy from another
+     * device on top of it, while the Pro, not yet told, made each next save against 10427. Weighed against 10427, the line
+     * being typed had changed on both sides: the PC's copy held it half typed (the Pro's own earlier save) and the Pro's
+     * held it typed on. Both were kept, and the note gained "The app is zoomsble," and "The app is zoomable, but we have to
+     * make sure" under the finished line (the owner: "sometime when we type the note sync with other device and text is
+     * duplicated"). Where the sender's own list of what it held names the believed text, the belief is not a guess: both had
+     * it, and this device's note said it (an agreement is written only for what it took or what they took from it).
+     *
+     * @param believedText this device's text at the revision it believes they last both had, or null where none is kept
+     * @param theirHistory what the sender says its note held before, by {@link #trace}; null where it did not say
+     */
+    static String laterBase(String believedText,java.util.Collection<String> theirHistory) {
+        if(believedText==null||theirHistory==null||theirHistory.isEmpty())return null;
+        return theirHistory.contains(trace(believedText))?believedText:null;
+    }
+
+    /**
      * Whether what came is below the revision this device and its sender last both had: written before that, so behind
      * what is here. Strictly below: two devices can count the same number for two different texts.
      */

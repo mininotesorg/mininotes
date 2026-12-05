@@ -73,6 +73,14 @@ final class SyncStatus {
     /** How many rounds a phone's line draws before the +N, and a PC's, which has the room for one more. */
     static final int PHONE_ROUNDS=3,PC_ROUNDS=4;
 
+    /**
+     * Whether the people an open note reaches are drawn folded, as one round with their count (the owner, 2026-12-01: "the
+     * note name in the path with the contacts collapsed"; settled 2026-12-04: "contacts fold into one round mark with a
+     * count; a click/tap unfolds them"; decision 371). Two or more fold, until that round is clicked or tapped. One person is
+     * one round already, so theirs is drawn as it is; nobody has no round to fold.
+     */
+    static boolean folded(int people,boolean unfolded){return people>=2&&!unfolded;}
+
     record Person(String address,String name,SyncMark mark,boolean linked,String listedIn,Sharing.Rule listing,boolean linking,String says) {
         Person(String address,String name,SyncMark mark){this(address,name,mark,true,"",null,false,"");}
         Person(String address,String name,SyncMark mark,boolean linked,String listedIn,Sharing.Rule listing) {

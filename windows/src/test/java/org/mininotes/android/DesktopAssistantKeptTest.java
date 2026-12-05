@@ -70,7 +70,8 @@ public class DesktopAssistantKeptTest {
         SwingUtilities.invokeAndWait(()->a.ask("What is the dock?"));
         await(()->said(a).contains("The dock is the row of icons"));
         await(()->Assistant.Conversation.read(pad.store.secret(Assistant.KEPT_AS),System.currentTimeMillis()).turns.size()==1);
-        // Full screen, and back.
+        // A box on the PC (the owner, 2026-11-16: "On desktop the agent should not opne full screen"), the whole screen, and back.
+        assertFalse("opened as a box",onEdt(a::isFullScreen));
         Rectangle was=onEdt(()->a.box().getBounds());
         SwingUtilities.invokeAndWait(a::fullScreen);
         assertTrue(onEdt(a::isFullScreen));

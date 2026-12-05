@@ -256,6 +256,12 @@ public class DesktopGalleryTest {
             }
             // A round clicked: who, and where they stand, in a small box under it. Friday: the old tablet, in red.
             SwingUtilities.invokeAndWait(()->assertEquals(2,pad.peopleShown.size()));
+            // Two people: folded into one round with their count, the note's name the last step of its path (decision 371).
+            SwingUtilities.invokeAndWait(()->{assertEquals(1,pad.rounds.getComponentCount());assertEquals("peopleFolded",pad.rounds.getComponent(0).getName());
+                assertTrue(pad.standing.getText(),pad.standing.getText().contains("  /  "+pad.title.getText()));});
+            shoot(pad.frame,"371-people-folded");
+            unfold(pad);
+            SwingUtilities.invokeAndWait(()->assertEquals("their two rounds and the +",3,pad.rounds.getComponentCount()));
             menuShot(pad,"59-person-box",()->{int at=0;for(int i=0;i<pad.peopleShown.size();i++)if(pad.peopleShown.get(i).mark()==SyncMark.STUCK)at=i;
                 Component round=pad.rounds.getComponent(at);DesktopMark.told(pad.peopleShown.get(at),round).show(round,0,round.getHeight()+4);});
             // Saturday's amber mark clicked: what waits and for whom, in words, with Send now. Its files have not reached
@@ -275,6 +281,7 @@ public class DesktopGalleryTest {
             SwingUtilities.invokeAndWait(()->pad.open(transfer.id));
             await(()->pad.peopleShown.size()==2&&!pad.peopleShown.get(1).linked());pad.disk.flush(10000);Thread.sleep(300);SwingUtilities.invokeAndWait(()->{});
             SwingUtilities.invokeAndWait(()->{assertEquals("Ben's phone",pad.peopleShown.get(1).name());assertEquals("Transfer",pad.peopleShown.get(1).listedIn());});
+            unfold(pad);
             shoot(pad.frame,"66-rounds-not-linked");
             {var near=new java.awt.image.BufferedImage(3*72+24,84,java.awt.image.BufferedImage.TYPE_INT_RGB);var g=near.createGraphics();
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
@@ -402,6 +409,9 @@ public class DesktopGalleryTest {
             java.util.List<Enclosure.Listed> fromLaptop=java.util.List.of(new Enclosure.Listed(java.util.UUID.randomUUID().toString(),"beach.jpg","image/jpeg",2_400_000,"{}"),
                 new Enclosure.Listed(java.util.UUID.randomUUID().toString(),"receipt.pdf","application/pdf",84_000,"{}"));
             store.pairedWith("MxGallery2@127.0.0.1:9002","Work laptop",true,new byte[]{9,1},new byte[]{9,2});
+            // Settings sending Shared with me to Home, so what came is drawn among Home's things (by default, since 2026-12-01,
+            // what is sent from the owner's own devices too is shown in Shared with me).
+            pad.context.getSharedPreferences("settings",0).edit().putString(NoteStore.SHARED_TO,Things.HOME).apply();
             NoteStore.Transfer laptop=store.offerArrived("MxGallery2@127.0.0.1:9002","Work laptop",java.util.UUID.randomUUID().toString(),1,fromLaptop,Drop.FETCHING);
             // The photograph a real picture, so its card shows it; the receipt only its kind.
             java.io.ByteArrayOutputStream jpeg=new java.io.ByteArrayOutputStream();javax.imageio.ImageIO.write(photo,"jpg",jpeg);
@@ -684,6 +694,16 @@ public class DesktopGalleryTest {
         throw new AssertionError("the menu did not open");
     }
     /** A menu opened by {@code open}, pictured, and closed. */
+    /** The people on the open note unfolded, as a click on their one round unfolds them (decision 371); nothing where they are not folded. */
+    private static void unfold(Desktop pad) throws Exception {
+        SwingUtilities.invokeAndWait(()->{
+            if(pad.rounds.getComponentCount()!=1||!"peopleFolded".equals(pad.rounds.getComponent(0).getName()))return;
+            Component round=pad.rounds.getComponent(0);
+            for(java.awt.event.MouseListener one:round.getMouseListeners())one.mouseClicked(new java.awt.event.MouseEvent(round,java.awt.event.MouseEvent.MOUSE_CLICKED,System.currentTimeMillis(),0,4,4,1,false,java.awt.event.MouseEvent.BUTTON1));
+        });
+        pad.disk.flush(10000);Thread.sleep(300);SwingUtilities.invokeAndWait(()->{});
+    }
+
     private static void menuShot(Desktop pad,String name,Runnable open) throws Exception {
         // A menu closes when another window takes the focus - the owner's own Mininotes, say - so it is asked again.
         for(int tries=1;;tries++) {

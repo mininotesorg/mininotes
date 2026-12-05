@@ -4,6 +4,8 @@ import org.junit.*;
 import static org.junit.Assert.*;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Decision 305: the History page's rules that need no device. The same thing again within ten minutes is one line; a device is
@@ -76,5 +78,55 @@ public class HistoryTest {
         assertEquals("Yesterday",History.day(ZonedDateTime.of(2026,10,30,23,59,0,0,zone).toInstant().toEpochMilli(),now,zone));
         String older=History.day(ZonedDateTime.of(2026,10,20,9,0,0,0,zone).toInstant().toEpochMilli(),now,zone);
         assertTrue(older,older.contains("20")&&older.contains("2026"));
+    }
+
+    // ---- how long it waited (decision 355) ----
+
+    private static final long MIN=60_000L,HOUR=60*MIN,DAY=24*HOUR;
+
+    private static History.Line line(History.Kind kind,long waited){return new History.Line(1,1_000,kind,"id","Mx@127.0.0.1:9001",1,"",waited);}
+
+    @Test public void aLengthOfTimeIsAFewWordsNeverSaidLongerThanItWas() {
+        assertEquals("never less than a minute","1 min",History.length(0));
+        assertEquals("1 min",History.length(MIN-1));
+        assertEquals("12 min",History.length(12*MIN+59_000));
+        assertEquals("1 h",History.length(HOUR));
+        assertEquals("2 h 10 min",History.length(2*HOUR+10*MIN));
+        assertEquals("9 h 59 min",History.length(10*HOUR-1));
+        assertEquals("past ten hours the minutes are noise","10 h",History.length(10*HOUR+5*MIN));
+        assertEquals("47 h",History.length(2*DAY-1));
+        assertEquals("2 days",History.length(2*DAY));
+        assertEquals("3 days",History.length(3*DAY+23*HOUR));
+    }
+
+    @Test public void aWaitIsSaidOnlyWhereItSaysSomething() {
+        assertEquals("not known: a line kept before","",History.waited(-1));
+        assertEquals("went at once","",History.waited(MIN-1));
+        assertEquals("waited 1 min",History.waited(MIN));
+        assertEquals("waited 3 days",History.waited(3*DAY));
+        ZoneId zone=ZoneId.of("Europe/Istanbul");
+        History.Line slow=line(History.Kind.NOTE_REACHED,2*HOUR+10*MIN),quick=line(History.Kind.NOTE_REACHED,5_000),old=line(History.Kind.NOTE_CAME,-1);
+        assertEquals(History.time(slow.at(),zone)+" · waited 2 h 10 min",History.beside(slow,zone));
+        assertEquals(History.time(quick.at(),zone),History.beside(quick,zone));
+        assertEquals(History.time(old.at(),zone),History.beside(old,zone));
+    }
+
+    @Test public void theSummaryIsOfWhatWentFromHereAndOnlyOnceThereIsEnough() {
+        List<History.Line> lines=new ArrayList<>(List.of(line(History.Kind.NOTE_REACHED,MIN),line(History.Kind.FILE_REACHED,2*MIN)));
+        lines.add(line(History.Kind.NOTE_CAME,5*DAY));lines.add(line(History.Kind.NOTE_REACHED,-1));lines.add(line(History.Kind.BACK,-1));
+        assertEquals("two known waits are too few to say most of","",History.summary(lines));
+        lines.add(line(History.Kind.NOTE_REACHED,3*MIN));lines.add(line(History.Kind.NOTE_REACHED,4*MIN));lines.add(line(History.Kind.NOTE_REACHED,3*DAY));
+        // Five from here: four in five took 4 min or less; what came, by the sender's clock, is not counted.
+        assertEquals("Most of what was sent from here arrived within 4 min; the longest waited 3 days.",History.summary(lines));
+    }
+
+    @Test public void theWaitIsSaidInFrench() {
+        Say.use("fr");
+        try {
+            assertEquals("a attendu 2 h 10 min",History.waited(2*HOUR+10*MIN));
+            assertEquals("a attendu 3 jours",History.waited(3*DAY));
+            List<History.Line> lines=new ArrayList<>();for(long one:new long[]{MIN,2*MIN,2*MIN,2*MIN,5*HOUR})lines.add(line(History.Kind.NOTE_REACHED,one));
+            assertEquals("La plupart de ce qui est parti d’ici est arrivé en 2 min au plus ; le plus long a attendu 5 h.",History.summary(lines));
+        } finally {Say.use("en");}
     }
 }

@@ -64,4 +64,12 @@ public class TranslationTest {
         assertEquals("Shopping\n\n- Bread\n- [ ] Eggs\n**Important**\n1. Call Marie  ",back);
         assertEquals("",Translation.prepare("\n\n").input());
     }
+
+    @Test public void aPictureInTheWritingComesBackAsItWas() {
+        // Not sent to the engine: its words and its file's id came back translated, and the picture became words.
+        String picture=PictureLines.line(new PictureLines.Picture("la plage",java.util.UUID.randomUUID().toString(),PictureLines.HALF));
+        Translation.Prepared prepared=Translation.prepare("Vacances\n"+picture+"\nIl fait beau");
+        assertEquals("Vacances\n\nIl fait beau",prepared.input());
+        assertEquals("Holidays\n"+picture+"\nThe weather is fine",Translation.restore(prepared,"Holidays\n\nThe weather is fine"));
+    }
 }

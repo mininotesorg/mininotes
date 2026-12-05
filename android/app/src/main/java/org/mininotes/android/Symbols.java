@@ -18,6 +18,7 @@ final class Symbols {
     private static final Map<String,String> BY_START=new LinkedHashMap<>();
     static {
         put("order by","arrow-down-wide-narrow");
+        put("drag to move","move");
         put("remove from recent","clock-fading");
         // The dock on its own (decision 190), and the Agent (decisions 191, 192).
         put("add to the dock","panel-bottom-open");
@@ -72,6 +73,11 @@ final class Symbols {
         put("folder","folder-plus");
         put("move","folder-input");
         // A tab moved along its strip (decision 239, 2026-10-24).
+        put("move up","arrow-up");
+        put("move down","arrow-down");
+        put("smaller","minimize-2");
+        put("larger","maximize-2");
+        put("remove from the text","image-minus");
         put("move left","arrow-left");
         put("move right","arrow-right");
         put("rename","pencil");
@@ -106,6 +112,12 @@ final class Symbols {
         put("choose a picture","image-plus");
         put("remove the picture","image-minus");
         put("writing lines","rows-3");
+        // Numbers for a list and the date and time (Numbering), a box asked for (docs/SHEET.md), and where shared things arrive.
+        put("line numbers","list-ordered");
+        put("insert the date and time","calendar-clock");
+        put("write in a box","square-pen");
+        put("paste in a box","clipboard-paste");
+        put("what is shared with you arrives in","inbox");
         put("lines","rows-3");
         put("reading","glasses");
         put("writing colour","brush");

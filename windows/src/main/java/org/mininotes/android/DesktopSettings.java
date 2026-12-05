@@ -26,7 +26,13 @@ final class DesktopSettings {
         return all;
     }
 
-    static void open(Desktop app) {
+    static void open(Desktop app){open(app,null);}
+
+    /**
+     * @param find what the bar at the top opens with, a section's heading as the main search found it (decision 367), so the
+     *             page opens on that section alone; null for the whole page
+     */
+    static void open(Desktop app,String find) {
         JDialog[] box={null};
         JPanel body=DesktopUi.column();
 
@@ -99,6 +105,15 @@ final class DesktopSettings {
         DesktopUi.add(sync,DesktopUi.note(NoteStore.RIGHT_AWAY_COSTS,380,DesktopUi.QUIET,DesktopUi.BODY.deriveFont(12.5f)));DesktopUi.gap(sync,DesktopUi.S);
         DesktopUi.add(sync,DesktopUi.note("Off: a note goes when you click its mark.",380,DesktopUi.QUIET,DesktopUi.BODY.deriveFont(12.5f)));
         DesktopUi.add(body,DesktopUi.card(null,sync));
+        DesktopUi.gap(body,DesktopUi.L);
+
+        // Sharing, a section of its own (the owner, 2026-12-01: "Partagé avec moi va dans ... is not clear to me how the settings
+        // works, can we structure it differently?"): where what people share with you arrives, said as what it does, Shared with
+        // me first. The same choice is in Shared with me's own menu, where it acts (see DesktopSharedTo).
+        DesktopUi.add(body,DesktopUi.heading("Sharing"));DesktopUi.gap(body,DesktopUi.S);
+        JPanel sharing=DesktopUi.column();
+        sharing.add(DesktopUi.row(DesktopUi.body("What is shared with you arrives in"),DesktopSharedTo.combo(app)));
+        DesktopUi.add(body,DesktopUi.card(null,sharing));
         DesktopUi.gap(body,DesktopUi.L);
 
         // The marks say where a thing stands without words, so the words are kept here, once, for whoever asks.
@@ -210,20 +225,6 @@ final class DesktopSettings {
         JPanel keepRow=new JPanel(new BorderLayout(12,0));keepRow.setOpaque(false);keepRow.add(DesktopUi.body("Recent keeps"),BorderLayout.WEST);
         JPanel holdKeeps=new JPanel(new FlowLayout(FlowLayout.RIGHT,0,0));holdKeeps.setOpaque(false);holdKeeps.add(keeps);keepRow.add(holdKeeps,BorderLayout.EAST);
         DesktopUi.gap(window,DesktopUi.S);DesktopUi.add(window,keepRow);
-        // Where a file somebody shares with this PC on its own is shown (the owner, 2026-10-04: "by default let's have a
-        // folder, Shared with me, but this setting could be changed by the user"; decision 92): Home, the place Shared with
-        // me (decision 94), or any folder on Home. Kept on Home all the same, so it never goes on with a folder.
-        JComboBox<String> sharedTo=DesktopUi.combo(new String[]{"Home",NoteStore.SHARED_WITH_ME});sharedTo.setEnabled(false);
-        java.util.List<String> sharedIds=new java.util.ArrayList<>(java.util.List.of(Things.HOME,""));
-        app.disk.submit(()->app.store.collections(),shelves->{
-            for(NoteStore.Shelf one:shelves){sharedTo.addItem(one.name);sharedIds.add(one.id);}
-            sharedTo.setSelectedIndex(Math.max(0,sharedIds.indexOf(app.context.getSharedPreferences("settings",0).getString(NoteStore.SHARED_TO,""))));
-            sharedTo.addActionListener(e->{int picked=sharedTo.getSelectedIndex();if(picked>=0)app.context.getSharedPreferences("settings",0).edit().putString(NoteStore.SHARED_TO,sharedIds.get(picked)).apply();});
-            sharedTo.setEnabled(true);
-        },app::failed);
-        JPanel sharedRow=new JPanel(new BorderLayout(12,0));sharedRow.setOpaque(false);sharedRow.add(DesktopUi.body("Shared with me goes to"),BorderLayout.WEST);
-        JPanel holdShared=new JPanel(new FlowLayout(FlowLayout.RIGHT,0,0));holdShared.setOpaque(false);holdShared.add(sharedTo);sharedRow.add(holdShared,BorderLayout.EAST);
-        DesktopUi.gap(window,DesktopUi.S);DesktopUi.add(window,sharedRow);
         // Favourites and the search on Home (decision 47), as Home's right-click switches them.
         JCheckBox dockOn=DesktopUi.toggle("Dock",app.showing(Desktop.SHOW_DOCK));
         dockOn.addActionListener(e->app.setShowing(Desktop.SHOW_DOCK,dockOn.isSelected()));
@@ -233,7 +234,11 @@ final class DesktopSettings {
         // The same ladder as in a note's menu and on the phone: ten rungs. Here it is this PC's, for every note that
         // has no size of its own; one that has keeps it (see Reading).
         JPanel sizeHolder=new JPanel(new GridBagLayout());sizeHolder.setOpaque(false);sizeHolder.add(DesktopLook.ladder(app::textSize,app::setTextSize));
-        DesktopUi.gap(window,DesktopUi.S);window.add(DesktopUi.row(DesktopUi.body("Text size of notes"),sizeHolder));
+        // Its words on their own line and the ladder under them: beside a ladder this wide, "Taille du texte des notes" was cut
+        // to "des note" (the owner's screenshot, 2026-12-01).
+        DesktopUi.gap(window,DesktopUi.S);window.add(DesktopUi.row(DesktopUi.body("Text size of notes"),null));
+        JPanel ladderRow=new JPanel(new FlowLayout(FlowLayout.LEFT,0,0));ladderRow.setOpaque(false);ladderRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        ladderRow.add(sizeHolder);window.add(ladderRow);
         DesktopUi.add(body,DesktopUi.card(null,window));
         DesktopUi.gap(body,DesktopUi.L);
 
@@ -257,8 +262,60 @@ final class DesktopSettings {
         app.inkRow(null,(you,row)->{myInk.add(row);myInk.revalidate();myInk.repaint();});
         DesktopUi.add(body,DesktopUi.card(null,writing));
 
-        box[0]=DesktopUi.sheet(app.frame,"Settings",DesktopUi.scrolling(body),null,true);
+        // The bar at the top (the owner, 2026-12-01: "a search bar in Settings (e.g. "Partagé")"; decision 367): the sections
+        // that answer what is typed stay, the others are put away until it is emptied (SettingsFind). Read from the page as
+        // it is drawn, in the language it is drawn in, so nothing on it can be missed.
+        JTextField bar=new JTextField();bar.setName("settingsFind");bar.getAccessibleContext().setAccessibleName(Say.t("Find a setting"));
+        bar.putClientProperty("JTextField.placeholderText",Say.t("Find a setting"));
+        JLabel none=new JLabel(" ");none.setName("settingsNone");none.setFont(DesktopUi.BODY.deriveFont(13f));none.setForeground(DesktopUi.QUIET);none.setVisible(false);
+        java.util.List<java.util.List<Component>> sections=sections(body);
+        java.util.Set<Component> away=new java.util.HashSet<>();
+        JScrollPane scroll=DesktopUi.scrolling(body);
+        Runnable look=()->{
+            String typed=bar.getText().trim();int answering=0;
+            for(java.util.List<Component> section:sections) {
+                java.util.List<String> lines=new java.util.ArrayList<>();for(Component one:section)said(one,lines);
+                boolean stays=typed.isEmpty()||SettingsFind.answers(typed,"",lines);
+                if(stays)answering++;
+                // Only what the bar itself put away comes back: a line the page hides for its own reasons stays hidden.
+                for(Component one:section) {
+                    if(stays){if(away.remove(one))one.setVisible(true);}
+                    else if(one.isVisible()){one.setVisible(false);away.add(one);}
+                }
+            }
+            none.setText(answering==0?Say.t("Nothing found for “{0}”.",typed):" ");none.setVisible(answering==0);
+            body.revalidate();body.repaint();scroll.getViewport().setViewPosition(new java.awt.Point(0,0));
+        };
+        bar.getDocument().addDocumentListener(new javax.swing.event.DocumentListener(){
+            public void insertUpdate(javax.swing.event.DocumentEvent e){look.run();}public void removeUpdate(javax.swing.event.DocumentEvent e){look.run();}public void changedUpdate(javax.swing.event.DocumentEvent e){}});
+        JPanel top=new JPanel(new BorderLayout(0,4));top.setOpaque(false);top.setBorder(BorderFactory.createEmptyBorder(0,0,DesktopUi.S,0));top.add(bar);top.add(none,BorderLayout.SOUTH);
+        JPanel page=new JPanel(new BorderLayout());page.setOpaque(false);page.add(top,BorderLayout.NORTH);page.add(scroll);
+        if(find!=null&&!find.isBlank())bar.setText(find);
+        box[0]=DesktopUi.sheet(app.frame,"Settings",page,null,true);
+        box[0].getRootPane().putClientProperty("focus",bar);
         DesktopUi.show(box[0],540,760);
+    }
+
+    /**
+     * The page's sections, as the bar keeps or puts them away: each heading with everything under it down to the next heading.
+     * A heading is one of the page's own bold lines (DesktopUi.heading); one inside a card, like Relays, is part of its section.
+     */
+    static java.util.List<java.util.List<Component>> sections(JPanel body) {
+        java.util.List<java.util.List<Component>> all=new java.util.ArrayList<>();java.util.List<Component> now=null;
+        for(Component one:body.getComponents()) {
+            if(one instanceof DesktopUi.Text heading&&heading.getFont().isBold()){now=new java.util.ArrayList<>();all.add(now);}
+            if(now==null){now=new java.util.ArrayList<>();all.add(now);}
+            now.add(one);
+        }
+        return all;
+    }
+    /** Every word a part of the page says: its lines, its buttons and switches, and what its choices offer. */
+    static void said(Component part,java.util.List<String> into) {
+        if(part instanceof JLabel label&&label.getText()!=null)into.add(label.getText());
+        else if(part instanceof AbstractButton button&&button.getText()!=null)into.add(button.getText());
+        else if(part instanceof javax.swing.text.JTextComponent words&&!words.isEditable())into.add(words.getText());
+        else if(part instanceof JComboBox<?> choice)for(int i=0;i<choice.getItemCount();i++)into.add(String.valueOf(choice.getItemAt(i)));
+        if(part instanceof java.awt.Container holds)for(Component inner:holds.getComponents())said(inner,into);
     }
 
     /**
@@ -333,6 +390,24 @@ final class DesktopSettings {
         typed.getAccessibleContext().setAccessibleName("Add a relay, as host:port");
         DesktopUi.Text said=DesktopUi.note(" ",380,DesktopUi.QUIET,small);
         Runnable[] draw={null};
+        // What the line and the rows say now, to redraw only when it changed: a redraw every few seconds would flicker.
+        java.util.function.Supplier<String> now=()->{
+            StringBuilder told=new StringBuilder(Node.relaysLine(app.context));
+            for(String one:Node.ownRelays(app.context))told.append('\n').append(one).append(' ').append(stateOf.apply(one));
+            return told.toString();
+        };
+        String[] seen={null};
+        // The line follows the relays by itself while Settings is open (decision 354, the owner 2026-11-17): looked at every
+        // three seconds while it is showing, redrawn only when it changed, and stopped once it is no longer shown.
+        javax.swing.Timer follow=new javax.swing.Timer(3000,tick->{
+            if(!means.isDisplayable()){((javax.swing.Timer)tick.getSource()).stop();return;}
+            if(means.isShowing()&&!now.get().equals(seen[0]))draw[0].run();
+        });
+        means.addHierarchyListener(change->{
+            if((change.getChangeFlags()&(java.awt.event.HierarchyEvent.SHOWING_CHANGED|java.awt.event.HierarchyEvent.DISPLAYABILITY_CHANGED))==0)return;
+            if(means.isShowing()){if(!follow.isRunning())follow.start();}
+            else follow.stop();
+        });
         draw[0]=()->{
             mine.removeAll();
             for(String one:Node.ownRelays(app.context)) {
@@ -352,6 +427,7 @@ final class DesktopSettings {
             }
             means.setText(Say.t(Node.relaysLine(app.context)));
             mine.revalidate();mine.repaint();
+            seen[0]=now.get();
         };
         draw[0].run();
         boolean[] quiet={false};

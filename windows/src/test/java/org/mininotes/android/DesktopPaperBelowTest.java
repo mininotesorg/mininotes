@@ -39,7 +39,8 @@ public class DesktopPaperBelowTest {
             pad.page.requestFocusInWindow();
             Rectangle last=pad.page.modelToView2D(pad.page.getDocument().getLength()).getBounds();
             int line=pad.page.getFontMetrics(pad.page.getFont()).getHeight();
-            int x=last.x+40,y=last.y+last.height+(rules-1)*line+line/2;
+            // Where a line starts: further right, empty paper starts a box instead (the blank sheet, decision 352).
+            int x=pad.page.getInsets().left+8,y=last.y+last.height+(rules-1)*line+line/2;
             assertTrue("the place clicked is on the page ("+y+" of "+pad.page.getHeight()+")",y<pad.page.getHeight());
             long t=System.currentTimeMillis();
             pad.page.dispatchEvent(new MouseEvent(pad.page,MouseEvent.MOUSE_PRESSED,t,InputEvent.BUTTON1_DOWN_MASK,x,y,1,false,MouseEvent.BUTTON1));

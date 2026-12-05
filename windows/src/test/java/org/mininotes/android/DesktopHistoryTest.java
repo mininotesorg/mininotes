@@ -34,11 +34,13 @@ public class DesktopHistoryTest {
         Post.Landed hear(byte[] sealed){return Post.arrived(context,store,keys,sealed);}
         String write(String title){NoteStore.Note n=new NoteStore.Note();n.book=Things.HOME;n.title=title;n.body="Synthetic "+title;n.revision=1;store.save(n);return n.id;}
         /** A note as this device sends it, not asking to be answered. */
-        byte[] note(Device to,String id) throws Exception {
+        byte[] note(Device to,String id) throws Exception{return note(to,id,1);}
+        /** The same, sealed at {@code moment} by this device's clock. */
+        byte[] note(Device to,String id,long moment) throws Exception {
             NoteStore.Note n=store.get(id);
             Parcel.Sent going=new Parcel.Sent("","","","",n.title,n.body,true,Collections.<Parcel.Member>emptyList(),"PAGE",id,false,-1L,false,
                 List.of(),1L,List.of(),store.steps(store.above(id)),"",null);
-            return Envelope.seal(page(id),n.revision,1,Parcel.wrap(going,Envelope.MAX_TEXT),keys.signing(),to.keys.agreement().getPublic());
+            return Envelope.seal(page(id),n.revision,moment,Parcel.wrap(going,Envelope.MAX_TEXT),keys.signing(),to.keys.agreement().getPublic());
         }
         /** This device saying it has another's note at a revision. */
         byte[] took(Device to,String id,long revision) throws Exception {
@@ -104,6 +106,67 @@ public class DesktopHistoryTest {
         pc.store.putAway(NoteStore.Branch.Kind.PAGE,id,true,true);
         pc.store.erase(NoteStore.Branch.Kind.PAGE,id);
         assertTrue(pc.store.history().isEmpty());
+    }
+
+    // ---- how long it waited (decision 355) ----
+
+    private static final long HOUR=3_600_000L;
+
+    @Test public void myNoteAnsweredSaysHowLongItWaitedSinceItWasFirstOwed() throws Exception {
+        String mine=pc.write("Shopping");long now=System.currentTimeMillis();
+        // A round found it owed to the tablet two hours ago, with nothing that took it, and found it again since.
+        pc.store.owedSince(List.of(new Outbox.Wait(mine,TABLET,1,false)),now-2*HOUR);
+        pc.store.owedSince(List.of(new Outbox.Wait(mine,TABLET,1,false)),now-HOUR);
+        pc.hear(tablet.took(pc,mine,1));
+        History.Line line=pc.store.history().get(0).line();
+        assertEquals(History.Kind.NOTE_REACHED,line.kind());
+        assertTrue("from the first round, not the last: "+line.waited(),line.waited()>=2*HOUR&&line.waited()<2*HOUR+60_000L);
+        assertEquals("the wait is over once answered",-1,pc.store.waited(TABLET,mine,1,System.currentTimeMillis()));
+    }
+
+    @Test public void aNoteThatCameSaysHowLongItWasOnItsWay() throws Exception {
+        String theirs=tablet.write("Plan");
+        pc.hear(tablet.note(pc,theirs,System.currentTimeMillis()-3*HOUR));
+        History.Line line=pc.store.history().get(0).line();
+        assertEquals(History.Kind.NOTE_CAME,line.kind());
+        assertTrue(String.valueOf(line.waited()),line.waited()>=3*HOUR&&line.waited()<3*HOUR+60_000L);
+    }
+
+    @Test public void anOlderAnswerLeavesTheNewerWaitingFromTheSameTime() {
+        String mine=pc.write("Shopping");long now=System.currentTimeMillis();
+        pc.store.owedSince(List.of(new Outbox.Wait(mine,TABLET,1,false)),now-5*HOUR);
+        pc.store.owedSince(List.of(new Outbox.Wait(mine,TABLET,2,false)),now-HOUR);
+        assertEquals("nothing stopped waiting when revision 2 came",5*HOUR,pc.store.waited(TABLET,mine,1,now));
+        assertEquals(5*HOUR,pc.store.waited(TABLET,mine,2,now));
+        assertEquals(-1,pc.store.waited(TABLET,mine,2,now));
+        // Nothing noted is nothing said; a wait older than History keeps is let go, never read as one.
+        assertEquals(-1,pc.store.waited(TABLET,UUID.randomUUID().toString(),1,now));
+        String old=pc.write("Old");
+        pc.store.owedSince(List.of(new Outbox.Wait(old,TABLET,1,false)),now-History.KEPT-HOUR);
+        assertEquals(-1,pc.store.waited(TABLET,old,1,now));
+    }
+
+    @Test public void aFileWaitsFromWhenItsListFirstWentToThem() {
+        String file=UUID.randomUUID().toString();
+        pc.store.told(List.of(file),TABLET);
+        long waited=pc.store.waited(TABLET,file,0,System.currentTimeMillis()+HOUR);
+        assertTrue(String.valueOf(waited),waited>=HOUR&&waited<HOUR+60_000L);
+        assertEquals(-1,pc.store.waited(TABLET,file,0,System.currentTimeMillis()));
+    }
+
+    @Test public void aLineOfSeveralKeepsTheLongestWait() {
+        String id=pc.write("Plan");long now=System.currentTimeMillis();
+        pc.store.happened(History.Kind.NOTE_REACHED,id,TABLET,now-3*60_000L,"",5*60_000L);
+        pc.store.happened(History.Kind.NOTE_REACHED,id,TABLET,now-2*60_000L,"",HOUR);
+        pc.store.happened(History.Kind.NOTE_REACHED,id,TABLET,now-60_000L,"",2*60_000L);
+        pc.store.happened(History.Kind.NOTE_REACHED,id,TABLET,now);
+        List<NoteStore.HistoryShown> lines=pc.store.history();
+        assertEquals(1,lines.size());
+        assertEquals(HOUR,lines.get(0).line().waited());
+        // A line kept without a wait says it is not known.
+        String other=pc.write("Other");
+        pc.store.happened(History.Kind.NOTE_CAME,other,TABLET,now);
+        assertEquals(-1,pc.store.history().get(0).line().waited());
     }
 
     @Test public void somethingNeverInTheNotebookOrSomebodyUnknownSaysNothing() {

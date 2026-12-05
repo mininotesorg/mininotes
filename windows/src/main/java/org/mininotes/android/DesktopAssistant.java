@@ -111,6 +111,8 @@ final class DesktopAssistant {
         box.setSize(wide,tall);box.setLocationRelativeTo(d.frame);
         java.awt.Point at=box.getLocation();
         box.setLocation(Math.max(screen.x,Math.min(at.x,screen.x+screen.width-wide)),screen.y+(screen.height-tall)/2);
+        // A box on the PC, its symbol giving it the whole screen (the owner, 2026-11-16: "On desktop the agent should not opne full
+        // screen"); the phone's opens over its whole screen.
         box.setVisible(true);
         remember();
     }

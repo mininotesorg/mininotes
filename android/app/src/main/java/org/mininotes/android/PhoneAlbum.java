@@ -167,6 +167,8 @@ final class PhoneAlbum {
      */
     static final class Viewer {
         final MainActivity a;final List<Picture> pictures;int at;
+        /** The folder its pictures are of, where it was opened on one of an ordinary folder's (decision 365); null for an album's. */
+        String folder;
         final FrameLayout room;final TextView name,where;final Large large;
         private final Map<String,Bitmap> made=java.util.Collections.synchronizedMap(new java.util.HashMap<>());
         private final Set<String> asked=java.util.Collections.synchronizedSet(new java.util.HashSet<>());

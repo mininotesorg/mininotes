@@ -73,6 +73,8 @@ final class DesktopFileCards extends JPanel {
     void show(String note) {
         if(!showing.equals(note==null?"":note))stopPlaying();
         showing=note==null?"":note;
+        // Every change to the note's files comes through here: the pictures in its words are read again with them (decision 353).
+        if(app.pictures!=null)app.pictures.show(note);
         if(note==null){row.removeAll();setVisible(false);revalidate();return;}
         app.disk.submit(()->{
             List<NoteStore.Held> files=app.store.notAway(app.store.filesOf(NoteStore.Branch.Kind.PAGE,note));
@@ -110,10 +112,12 @@ final class DesktopFileCards extends JPanel {
             String body=note.equals(app.noteShown())?app.noteNow():"";
             List<TabFiles.Group<NoteStore.Held>> groups=TabFiles.groups(body,given,f->tabs.get(f.id));
             boolean headed=TabFiles.headed(body);
+            // The pictures in the note's words, said so on their cards (decision 353).
+            java.util.Set<String> inText=DesktopPictureLines.inText(body);
             row.removeAll();faces.clear();heads.clear();fileTabs.clear();fileTabs.putAll(tabs);
             for(TabFiles.Group<NoteStore.Held> group:groups) {
                 if(headed){JComponent head=head(group.called);heads.put(group.tab,head);row.add(head);}
-                for(NoteStore.Held file:group.files)row.add(card(file,thumbs.get(file.id),Say.t(states.getOrDefault(file.id,"")),lengths.getOrDefault(file.id,-1L),stamped.get(file.id)));
+                for(NoteStore.Held file:group.files)row.add(card(file,thumbs.get(file.id),Say.t(states.getOrDefault(file.id,"")),lengths.getOrDefault(file.id,-1L),stamped.get(file.id),inText.contains(file.id)));
             }
             tabsShown=Sections.of(body).stream().map(s->TabFiles.key(s.name)).collect(java.util.stream.Collectors.toList());
             // Still playing if it is still here: the player finds its new card by the file's id.
@@ -238,7 +242,7 @@ final class DesktopFileCards extends JPanel {
         return small;
     }
 
-    private JComponent card(NoteStore.Held file,BufferedImage thumb,String going,long millis,NoteStore.StampRow stamp) {
+    private JComponent card(NoteStore.Held file,BufferedImage thumb,String going,long millis,NoteStore.StampRow stamp,boolean inText) {
         JPanel card=new JPanel(new BorderLayout()){
             @Override protected void paintComponent(Graphics g0) {
                 Graphics2D g=(Graphics2D)g0.create();g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
@@ -265,7 +269,9 @@ final class DesktopFileCards extends JPanel {
         JLabel name=new JLabel(file.name);name.setFont(DesktopUi.BODY.deriveFont(12.5f));name.setForeground(Desktop.INK);
         // Its size, and where it is while it has not reached everybody the note is shared with - in the accent,
         // and gone once it has.
-        JLabel size=new JLabel(going.isEmpty()?Attachment.size(file.bytes):Attachment.size(file.bytes)+" · "+going);
+        // A picture in the note's words says so after its size (decision 353).
+        String sized=inText?Attachment.size(file.bytes)+" · "+Say.t("in the text"):Attachment.size(file.bytes);
+        JLabel size=new JLabel(going.isEmpty()?sized:sized+" · "+going);size.setName(inText?"inTheText":null);
         size.setFont(DesktopUi.BODY.deriveFont(11.5f));size.setForeground(going.isEmpty()?Desktop.QUIET:Desktop.ACCENT);
         if(!going.isEmpty())size.setToolTipText(going);
         JPanel words=new JPanel(new BorderLayout());words.setOpaque(false);words.add(name,BorderLayout.NORTH);words.add(size,BorderLayout.SOUTH);

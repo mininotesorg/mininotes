@@ -44,9 +44,16 @@ final class History {
 
     /**
      * One line as kept: when (the latest time), what, which thing by id (empty for BACK), which device or person by address, and
-     * for what reached somebody the road the last send to them went, as {@link Routes#road} writes it (empty where not known).
+     * for what reached somebody the road the last send to them went, as {@link Routes#road} writes it (empty where not known);
+     * and how long it waited, in milliseconds, -1 where that is not known (every line kept before decision 355). For what reached
+     * somebody, from this device's first try at sending it to them to their answer; for what came, from when the sender sealed
+     * the copy that came, by its clock, to its arrival here. Several in one line keep the longest: the line is there to say
+     * whether anything sat waiting.
      */
-    record Line(long id,long at,Kind kind,String thing,String address,int times,String road) {}
+    record Line(long id,long at,Kind kind,String thing,String address,int times,String road,long waited) {}
+
+    /** A wait shorter than this is said as nothing at all: it went at once, and two devices' clocks are rarely closer. */
+    static final long AT_ONCE=60_000L;
 
     /** Whether something happening now is the same line as one kept at {@code was}. */
     static boolean together(long was,long now){return now>=was&&now-was<TOGETHER;}
@@ -103,6 +110,46 @@ final class History {
         int colon=host.lastIndexOf(':');
         if(colon>0&&host.indexOf(':')==colon||host.startsWith("[")&&colon>host.indexOf(']'))host=host.substring(0,colon);
         return host.startsWith("[")&&host.endsWith("]")?host.substring(1,host.length()-1):host;
+    }
+
+    /**
+     * A length of time in a few quiet words, in the language in use (decision 355): "12 min", "2 h 10 min" under ten hours,
+     * "30 h" under two days, then "3 days". Never less than a minute, and rounded down, so a wait is never said longer than it was.
+     */
+    static String length(long ms) {
+        long minutes=Math.max(1,ms/60_000L);
+        if(minutes<60)return Say.t("{0} min",minutes);
+        long hours=minutes/60,left=minutes%60;
+        // The minutes matter while the hours are few; past ten hours they are noise.
+        if(hours<10)return left==0?Say.t("{0} h",hours):Say.t("{0} h {1} min",hours,left);
+        if(hours<48)return Say.t("{0} h",hours);
+        return Say.t("{0} days",hours/24);
+    }
+
+    /**
+     * How long a line's thing waited, as its quiet part (the owner wants to judge an always-on Mininotes by whether notes really
+     * sit waiting before they arrive; decision 355): "waited 2 h 10 min", or nothing where it went at once or is not known.
+     */
+    static String waited(long ms){return ms<AT_ONCE?"":Say.t("waited {0}",length(ms));}
+
+    /** The quiet words beside a line: its time, and how long it waited where that says anything. */
+    static String beside(Line line,ZoneId zone) {
+        String when=time(line.at(),zone),wait=waited(line.waited());
+        return wait.isEmpty()?when:when+" · "+wait;
+    }
+
+    /**
+     * One sentence for the top of the page (decision 355), from what reached somebody from here, whose waits are this device's own
+     * clock from first try to answer: how long most took (four in five, the nearest rank) and the longest. Nothing until three such
+     * waits are known, too few to say "most" of.
+     */
+    static String summary(java.util.List<Line> lines) {
+        java.util.List<Long> waits=new java.util.ArrayList<>();
+        for(Line one:lines)if(one!=null&&(one.kind()==Kind.NOTE_REACHED||one.kind()==Kind.FILE_REACHED)&&one.waited()>=0)waits.add(one.waited());
+        if(waits.size()<3)return "";
+        java.util.Collections.sort(waits);
+        long most=waits.get((int)Math.ceil(waits.size()*0.8)-1),longest=waits.get(waits.size()-1);
+        return Say.t("Most of what was sent from here arrived within {0}; the longest waited {1}.",length(most),length(longest));
     }
 
     /** The day a line is under: Today, Yesterday, or the date in the language in use. */

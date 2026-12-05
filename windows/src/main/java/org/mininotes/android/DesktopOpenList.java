@@ -68,6 +68,9 @@ final class DesktopOpenList extends JPanel {
         JPanel top=new JPanel(new BorderLayout());top.setOpaque(false);top.add(lines,BorderLayout.NORTH);
         JScrollPane scroll=new JScrollPane(top);scroll.setBorder(null);scroll.setOpaque(false);scroll.getViewport().setOpaque(false);
         scroll.getVerticalScrollBar().setUnitIncrement(16);scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        // No bar beside it (the owner, 2026-12-01: "Lets remove the scroling bar on the tree on desktop"); the wheel still
+        // scrolls it. Of no width rather than switched off: Swing's wheel moves only a bar that is showing.
+        scroll.getVerticalScrollBar().setPreferredSize(new Dimension(0,0));
         add(scroll);
     }
 

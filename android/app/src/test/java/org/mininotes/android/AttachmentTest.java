@@ -91,4 +91,23 @@ public class AttachmentTest {
         assertEquals("Picture 1 Oct, 12:05.png",Attachment.picture(when));
         assertEquals("a name it keeps as it is",Attachment.picture(when),Attachment.named(Attachment.picture(when)));
     }
+
+    @Test public void fromTheClipboardTakesAFileThenAPictureThenWords() {
+        assertEquals(Attachment.Copied.FILES,Attachment.copied(true,true,true));
+        assertEquals(Attachment.Copied.PICTURE,Attachment.copied(false,true,true));
+        assertEquals(Attachment.Copied.WORDS,Attachment.copied(false,false,true));
+        assertEquals(Attachment.Copied.NOTHING,Attachment.copied(false,false,false));
+    }
+
+    @Test public void copiedWordsAreNamedByTheirFirstLine() {
+        assertEquals("Bread and milk.txt",Attachment.wordsName("\n  Bread and milk\nEggs"));
+        assertEquals("a b c d.txt",Attachment.wordsName("a/b:c*d?"));
+        assertEquals("Text.txt",Attachment.wordsName("  \n\t"));
+        assertEquals("Text.txt",Attachment.wordsName(null));
+        assertEquals("Text.txt",Attachment.wordsName("..."));
+        String long_=Attachment.wordsName("word ".repeat(30));
+        assertTrue(long_,long_.length()<=Attachment.WORDS_NAME+4&&long_.endsWith("word.txt"));
+        // What it gives is a name a file can be kept under as it is.
+        assertEquals(long_,Attachment.named(long_));
+    }
 }
