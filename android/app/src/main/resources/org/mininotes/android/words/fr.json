@@ -3560,5 +3560,10 @@
  "Find a setting": "Trouver un réglage",
  "It is back on Home:": "De retour sur l’Accueil :",
  "It is back in “{0}”:": "De retour dans « {0} » :",
- "Rename note": "Renommer la note"
+ "Rename note": "Renommer la note",
+ "One line of text is read from the repository when the pad is opened, with nothing sent. Off, it looks only when you tap the version under the name on the first screen.": "Une ligne de texte est lue depuis le dépôt à l'ouverture du bloc, sans rien envoyer. Désactivé, il ne cherche que lorsque vous touchez la version sous le nom sur le premier écran.",
+ "Fetch updates and install them here": "Télécharger les mises à jour et les installer ici",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing. This goes round F-Droid's checks.": "Désactivé, Mettre à jour ouvre la page de téléchargement. Activé, le bloc télécharge la version, la vérifie avec sa somme de contrôle et sa clé de signature, et Android demande avant d'installer. Cela contourne les vérifications de F-Droid.",
+ "Installed from {0}, which brings its updates.": "Installé depuis {0}, qui apporte ses mises à jour.",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing.": "Désactivé, Mettre à jour ouvre la page de téléchargement. Activé, le bloc télécharge la version, la vérifie avec sa somme de contrôle et sa clé de signature, et Android demande avant d'installer."
 }

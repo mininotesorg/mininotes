@@ -1,0 +1,4 @@
+The first version on F-Droid.
+
+• Updates come from F-Droid: this build has no installer of its own and does not ask for permission to install apps.
+• Translate is shown only in builds that carry the translation engine. This one does not have it yet.

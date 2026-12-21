@@ -3560,5 +3560,10 @@
  "Find a setting": "कोई सेटिंग खोजें",
  "It is back on Home:": "यह होम पर वापस है:",
  "It is back in “{0}”:": "यह “{0}” में वापस है:",
- "Rename note": "नोट का नाम बदलें"
+ "Rename note": "नोट का नाम बदलें",
+ "One line of text is read from the repository when the pad is opened, with nothing sent. Off, it looks only when you tap the version under the name on the first screen.": "पैड खोलने पर रिपॉज़िटरी से पाठ की एक पंक्ति पढ़ी जाती है, कुछ भी भेजा नहीं जाता। बंद होने पर, यह तभी देखता है जब आप पहली स्क्रीन पर नाम के नीचे संस्करण पर टैप करते हैं।",
+ "Fetch updates and install them here": "अपडेट डाउनलोड करें और यहीं इंस्टॉल करें",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing. This goes round F-Droid's checks.": "बंद होने पर, अपडेट करें डाउनलोड पेज खोलता है। चालू होने पर, पैड बिल्ड डाउनलोड करता है, उसके चेकसम और साइनिंग कुंजी से जाँचता है, और इंस्टॉल से पहले Android पूछता है। यह F-Droid की जाँचों से होकर नहीं जाता।",
+ "Installed from {0}, which brings its updates.": "{0} से इंस्टॉल किया गया, जो इसके अपडेट लाता है।",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing.": "बंद होने पर, अपडेट करें डाउनलोड पेज खोलता है। चालू होने पर, पैड बिल्ड डाउनलोड करता है, उसके चेकसम और साइनिंग कुंजी से जाँचता है, और इंस्टॉल से पहले Android पूछता है।"
 }

@@ -1,5 +1,5 @@
 plugins { id 'java'; id 'application' }
-version = '0.4.069'
+version = '0.4.070'
 repositories { mavenCentral() }
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 application { mainClass = 'org.mininotes.android.Desktop' }
@@ -67,7 +67,8 @@ sourceSets {
     }
     test {
         java.srcDir '../android/app/src/test/java'
-        java.exclude '**/QrTest.java', '**/QrReadingTest.java'
+        // UpdateWay is the phone's alone (F-Droid, Play, its own installer): its test runs in the phone's suite, not here.
+        java.exclude '**/QrTest.java', '**/QrReadingTest.java', '**/UpdateWayTest.java'
     }
 }
 tasks.named('compileJava') { dependsOn 'sharedSources' }

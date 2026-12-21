@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The F-Droid build only (decision 378; built with -Pmininotes.channel=fdroid): F-Droid brings its updates, so the app has
+     no permission to install and no receiver for the installer's answer. Merged over the main manifest for release. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <application>
+        <receiver android:name=".Installing" tools:node="remove" />
+    </application>
+</manifest>

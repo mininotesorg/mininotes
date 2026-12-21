@@ -1,4 +1,4 @@
-<!-- Translated from README.md, SHA-256 974676a5b8610c2363af3db0224eda7faba1672b112ebb1cbb9ccb2ca928a31e -->
+<!-- Translated from README.md, SHA-256 b69c5127537b9cfe6c4b4dda04f77843968e8e86a2ff97251a2e5379998cfb84 -->
 
 # Mininotes
 
@@ -508,7 +508,7 @@ Mininotes 支持十一种语言：英语、法语、德语、西班牙语、意�
 
 ## 20. 自己构建
 
-**Android** 需要 JDK 17 和 Android SDK（compileSdk 36）：
+**Android** 需要 JDK 17 和 Android SDK（compileSdk 37）：
 
 ```sh
 cd android

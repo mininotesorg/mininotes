@@ -3560,5 +3560,10 @@
  "Find a setting": "Найти настройку",
  "It is back on Home:": "Снова на главной:",
  "It is back in “{0}”:": "Снова в «{0}»:",
- "Rename note": "Переименовать заметку"
+ "Rename note": "Переименовать заметку",
+ "One line of text is read from the repository when the pad is opened, with nothing sent. Off, it looks only when you tap the version under the name on the first screen.": "При открытии блокнота из репозитория читается одна строка текста, ничего не отправляется. Выключено: проверка только при нажатии на версию под названием на первом экране.",
+ "Fetch updates and install them here": "Загружать обновления и устанавливать здесь",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing. This goes round F-Droid's checks.": "Выключено: «Обновить» открывает страницу загрузки. Включено: блокнот загружает сборку, проверяет контрольную сумму и ключ подписи, и Android спрашивает перед установкой. Это обходит проверки F-Droid.",
+ "Installed from {0}, which brings its updates.": "Установлено из {0}, который доставляет обновления.",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing.": "Выключено: «Обновить» открывает страницу загрузки. Включено: блокнот загружает сборку, проверяет контрольную сумму и ключ подписи, и Android спрашивает перед установкой."
 }

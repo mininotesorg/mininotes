@@ -672,7 +672,7 @@ A **security** problem goes privately to
 
 ## 20. Build it yourself
 
-**Android** needs JDK 17 and the Android SDK (compileSdk 36):
+**Android** needs JDK 17 and the Android SDK (compileSdk 37):
 
 ```sh
 cd android

@@ -3560,5 +3560,10 @@
  "Find a setting": "Find a setting",
  "It is back on Home:": "It is back on Home:",
  "It is back in “{0}”:": "It is back in “{0}”:",
- "Rename note": "Rename note"
+ "Rename note": "Rename note",
+ "One line of text is read from the repository when the pad is opened, with nothing sent. Off, it looks only when you tap the version under the name on the first screen.": "One line of text is read from the repository when the pad is opened, with nothing sent. Off, it looks only when you tap the version under the name on the first screen.",
+ "Fetch updates and install them here": "Fetch updates and install them here",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing. This goes round F-Droid's checks.": "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing. This goes round F-Droid's checks.",
+ "Installed from {0}, which brings its updates.": "Installed from {0}, which brings its updates.",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing.": "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing."
 }

@@ -3560,5 +3560,10 @@
  "Find a setting": "Trova un’impostazione",
  "It is back on Home:": "Di nuovo nella Home:",
  "It is back in “{0}”:": "Di nuovo in «{0}»:",
- "Rename note": "Rinomina la nota"
+ "Rename note": "Rinomina la nota",
+ "One line of text is read from the repository when the pad is opened, with nothing sent. Off, it looks only when you tap the version under the name on the first screen.": "All'apertura del blocco viene letta una riga di testo dal repository, senza inviare nulla. Disattivato, cerca solo quando tocchi la versione sotto il nome nella prima schermata.",
+ "Fetch updates and install them here": "Scarica gli aggiornamenti e installali qui",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing. This goes round F-Droid's checks.": "Disattivato, Aggiorna apre la pagina di download. Attivato, il blocco scarica la versione, la controlla con il checksum e la chiave di firma, e Android chiede prima di installare. Così si aggirano i controlli di F-Droid.",
+ "Installed from {0}, which brings its updates.": "Installato da {0}, che porta gli aggiornamenti.",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing.": "Disattivato, Aggiorna apre la pagina di download. Attivato, il blocco scarica la versione, la controlla con il checksum e la chiave di firma, e Android chiede prima di installare."
 }

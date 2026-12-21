@@ -1,8 +1,11 @@
 # Mininotes on F-Droid
 
-Status: plan, drafted 2026-10-09 for the owner to review. Nothing here is built and nothing has been
-sent to F-Droid. The website's roadmap already promises it: "Mininotes listed on F-Droid, built from
-its public source, so anybody can install and update it without us in between."
+Status (2026-12-12): under way at the owner's word (decisions 377, 378). Phase 0 done (the Maxima core is MIT). Phase 1 written
+as two builds (below), through Gradle and its tests, not yet seen on a phone. Phase 2 done but for the README's SDK line: texts,
+icon, five screenshots, changelogs/4070.txt (for the owner to read). Phase 3: the recipe lints and builds (tools/fdroid/); the
+GitLab account exists (2026-12-12); the merge request is the owner's, from 22 December. Phase 4: our build and F-Droid's are the same bytes, and a signature made
+as release.yml now makes it passes F-Droid's check with a throwaway key; the real release file is still to be checked. Nothing
+has been sent to F-Droid.
 
 ## Where it stands
 
@@ -78,33 +81,24 @@ between them without losing a notebook.
 
 Everything below can be built and tested while waiting for the answer; only the submission waits on it.
 
-## Phase 1: the update, made to the rule
+## Phase 1: the update, made to the rule (decision 378)
 
-The in-app install was the owner's ask and stays, as an opt-in. One build for everybody, no flavour,
-because Phase 4 needs the F-Droid build and the GitHub build to be the same file.
+Two builds of the same app, from the same commit, both signed with our key:
 
-1. **About gets a switch, off by default:** *Fetch updates from GitHub and install them here*, with its
-   quiet line: "Off, the pad only says when a newer version is out. On, it fetches the file from the
-   release, checks it, and asks Android to install it. A pad installed from F-Droid is updated by F-Droid;
-   switching this on goes round F-Droid's checks." That is the policy's three conditions, each in a
-   sentence: opt-in, declining no harder than accepting, told what it bypasses.
-2. **With the switch off,** *Update to v…* opens the release page, nothing more. `REQUEST_INSTALL_PACKAGES`
-   stays declared, because the switch exists; the policy accepts that when the install is opt-in.
-3. **A pad installed from F-Droid** (Android says who installed a package: `InstallSourceInfo`,
-   `org.fdroid.fdroid` or one of its forks) shows the same row with the same switch, and its About says
-   "Installed from F-Droid" so nobody wonders why the row reads differently. The existing "signed with a
-   different key" message already covers the case where F-Droid's build and ours are not the same file.
-4. **The daily look stays as it is** (one line of text, nothing sent, switch in About). It is not an
-   executable and the policy has nothing against it. See Counting below for a change to where it looks.
-5. Tests: `Update` stays pure and tested; a unit test for the three states of the row (off, on, F-Droid);
-   seen on the emulator with a synthetic notebook: switch off, tap Update, the browser opens; switch on,
-   the fetch runs as today. A verification entry in the log the maintainer keeps privately. README and the manifest
-   comment rewritten to say what is now true.
+- **The GitHub build** (the default of every command; the file on the release page and the website) fetches and installs
+  its own updates as it always did. Settings has a switch, *Fetch updates and install them here*, on unless turned off; off,
+  Update opens the download page. Where an F-Droid client installed it, its line adds that this goes round F-Droid's checks.
+- **The F-Droid build**, `gradlew assembleRelease -Pmininotes.channel=fdroid`: `src/fdroid/AndroidManifest.xml` takes out
+  `REQUEST_INSTALL_PACKAGES` and the `Installing` receiver; `BuildConfig.CHANNEL` is `fdroid`; no switch; Update opens the
+  F-Droid client (or F-Droid's web page). Nothing for a reviewer to weigh.
+- A pad from Google Play always goes to Play and has no switch (for a Play build later).
+- `UpdateWay` decides, `UpdateWayTest` covers the builds, the switch and the installers. The release workflow builds the F-Droid
+  file after the GitHub one, refuses it if it can install (aapt2), signs it with the same key and publishes it as
+  `Mininotes-<v>-fdroid.apk` with its `.sha256`.
 
-The alternative, two builds (`github` with the installer, `fdroid` without, by product flavour), is
-simpler to explain to a reviewer but costs the one-key goal: F-Droid compares its build with ours, so
-ours would have to be the F-Droid flavour, and the GitHub release would lose the installer anyway. Not
-recommended.
+A Gradle property rather than product flavours (decision 378): flavours would rename every task and output path the scripts,
+and the docs use. The 2026-10-09 draft's objection to two builds, that it costs the one-key goal, does not
+hold: F-Droid compares its build with our F-Droid file, not with the GitHub one.
 
 ## Phase 2: what F-Droid reads from the repository
 
@@ -150,6 +144,8 @@ send as a merge request on GitLab.
        subdir: android/app
        gradle:
          - yes
+       gradleprops:
+         - mininotes.channel=fdroid
 
    AutoUpdateMode: Version
    UpdateCheckMode: Tags ^v[0-9.]+$
@@ -167,7 +163,9 @@ send as a merge request on GitLab.
    2 GB of traffic the first time). The build must pass with no network beyond Maven, no SDK component
    missing (`compileSdk 37` has to be installable by their `sdkmanager`), and the scanner must find
    nothing it dislikes.
-3. Open the merge request, titled `New App: org.mininotes.android`. Reviewers read the licence, open
+3. Open the merge request, titled `New app: Mininotes`, not before 22 December 2026: F-Droid asks for three months of
+   development in public, and the public repository dates from 22 September. Its form also wants the full commit hash in
+   `commit:`, not the tag. Reviewers read the licence, open
    `android/maxima-core/` (Phase 0 has to be done by now), may ask about the location permission (the
    help request, opt-in, decision 113) and the install permission (Phase 1's switch), and may patch the
    recipe themselves. Answer within a day; a quiet submission is closed.
@@ -202,9 +200,25 @@ checked, in order:
    build-tools is newest on the runner (`sort -V | tail -1`); pin it, and note F-Droid's warning that
    `apksigner` from build-tools 35.0.0-rc1 on has broken signature copying for some apps, so the pin may
    have to be 34.0.0 for the signing step.
+   **Tried on 2026-12-12**, at 538bfd3, with a throwaway key and fdroidserver 2.4.6's own `verify_apks`
+   (our signature copied onto F-Droid's build, then verified):
+
+   | How the file is signed | Build-tools | F-Droid's check |
+   |---|---|---|
+   | `zipalign -p 4`, then `apksigner` (as release.yml did) | 34.0.0, 35.0.0, 36.0.0, 37.0.0 | fails |
+   | `apksigner` alone | 34.0.0 | passes |
+   | `apksigner` alone | 35.0.0, 36.0.0, 37.0.0 | fails: it realigns the libraries itself |
+   | `apksigner --alignment-preserved true`, no zipalign | 35.0.0, 36.0.0, 37.0.0 | passes |
+
+   release.yml's F-Droid step now does the last one with build-tools 35.0.0, the version AGP fetches. The GitHub file is signed
+   as before. The whole step was run as the workflow has it, after the GitHub build in the same folder: the build is F-Droid's
+   bytes (with and without `clean`), and the signed file passes. Without zipalign, resources.arsc is still 4-byte aligned, which Android requires; the libraries are not aligned to
+   pages, which does not matter while `useLegacyPackaging` has them unpacked on install. **Not seen:** that file installed on a
+   phone, or what Android's 16 KB check says of it.
+
 2. Run `fdroid build` and then `fdroid verify` against the GitHub release locally. Only a passing
    `verify` counts.
-3. Add to the recipe: `Binaries: https://github.com/mininotesorg/mininotes/releases/download/v%v/Mininotes-%v.apk`
+3. Add to the recipe: `Binaries: https://github.com/mininotesorg/mininotes/releases/download/v%v/Mininotes-%v-fdroid.apk`
    and `AllowedAPKSigningKeys: <sha256 of our signing certificate>`. The certificate fingerprint is
    public (it is in every APK); the key is not, and stays where it is.
 4. If verification cannot be made to pass in a bounded time, publish F-Droid-signed, say in the README
@@ -257,6 +271,16 @@ Recommendation: do 1 now, since it costs nothing; do 2 together with Phase 1, si
 About box; and read F-Droid's third-party pages as a rough second opinion, not a figure.
 
 ## Decisions for the owner
+
+Answered 2026-12-09 ("yes, go with your recommendations", decision 377): the installer an opt-in switch (since 378: two builds, the F-Droid one without it);
+one key everywhere; the first F-Droid build without phone translation (below); counting and screenshots as recommended
+(GitHub's counts now, the demo build's screens). Kept below as they were asked.
+
+**Phone translation (added 2026-12-09).** The phone's translation engine, `libbergamot.so`, is built by
+`tools/build-translation-engine-android.ps1` into `native/jniLibs`, which is never in the tree, so neither F-Droid nor the
+GitHub workflow has it. The first F-Droid build ships without it, and the phone does not offer Translate where the engine is missing. To
+add it later, the recipe builds bergamot-translator from source with the NDK (a `srclib` and a `prebuild` step), and the
+GitHub workflow does the same, or the two files stop being the same bytes (Phase 4).
 
 1. Send the three lines to the Maxima author, or not. Without a licence, Phases 3 and 4 cannot happen. (Sent by the owner on 2026-10-28; the author answered with MIT on 2026-10-31, confirmed 2026-11-02. Done.)
 2. The in-app installer: an opt-in switch off by default (recommended, keeps the feature), or taken

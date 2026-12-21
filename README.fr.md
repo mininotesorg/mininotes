@@ -1,4 +1,4 @@
-<!-- Translated from README.md, SHA-256 974676a5b8610c2363af3db0224eda7faba1672b112ebb1cbb9ccb2ca928a31e -->
+<!-- Translated from README.md, SHA-256 b69c5127537b9cfe6c4b4dda04f77843968e8e86a2ff97251a2e5379998cfb84 -->
 
 # Mininotes
 
@@ -714,7 +714,7 @@ place. Tous les avis sont dans
 
 ## 20. Le compiler vous-même
 
-**Android** demande le JDK 17 et le SDK Android (compileSdk 36) :
+**Android** demande le JDK 17 et le SDK Android (compileSdk 37) :
 
 ```sh
 cd android

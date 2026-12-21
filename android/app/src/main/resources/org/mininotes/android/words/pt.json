@@ -3560,5 +3560,10 @@
  "Find a setting": "Encontrar uma configuração",
  "It is back on Home:": "De volta ao Início:",
  "It is back in “{0}”:": "De volta a «{0}»:",
- "Rename note": "Renomear a nota"
+ "Rename note": "Renomear a nota",
+ "One line of text is read from the repository when the pad is opened, with nothing sent. Off, it looks only when you tap the version under the name on the first screen.": "Ao abrir o bloco, uma linha de texto é lida do repositório, sem enviar nada. Desligado, só procura quando você toca na versão sob o nome na primeira tela.",
+ "Fetch updates and install them here": "Baixar atualizações e instalá-las aqui",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing. This goes round F-Droid's checks.": "Desligado, Atualizar abre a página de download. Ligado, o bloco baixa a versão, verifica-a com a soma de verificação e a chave de assinatura, e o Android pergunta antes de instalar. Isso contorna as verificações do F-Droid.",
+ "Installed from {0}, which brings its updates.": "Instalado pelo {0}, que traz as atualizações.",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing.": "Desligado, Atualizar abre a página de download. Ligado, o bloco baixa a versão, verifica-a com a soma de verificação e a chave de assinatura, e o Android pergunta antes de instalar."
 }

@@ -1,4 +1,4 @@
-<!-- Translated from README.md, SHA-256 974676a5b8610c2363af3db0224eda7faba1672b112ebb1cbb9ccb2ca928a31e -->
+<!-- Translated from README.md, SHA-256 b69c5127537b9cfe6c4b4dda04f77843968e8e86a2ff97251a2e5379998cfb84 -->
 
 # Mininotes
 
@@ -704,7 +704,7 @@ seguridad](https://github.com/mininotesorg/mininotes/security/advisories/new), n
 
 ## 20. Compílalo tú mismo
 
-**Android** necesita JDK 17 y el Android SDK (compileSdk 36):
+**Android** necesita JDK 17 y el Android SDK (compileSdk 37):
 
 ```sh
 cd android

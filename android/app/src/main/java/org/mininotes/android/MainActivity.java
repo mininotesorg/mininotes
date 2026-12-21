@@ -1262,12 +1262,39 @@ public final class MainActivity extends Activity {
                     background.submit(()->{getSharedPreferences("settings",MODE_PRIVATE).edit()
                         .putBoolean("update_look",kept).apply();return null;},done->{},e->{});
                 }));
-            body.addView(selectable(label("One line of text is read from the repository when the pad is opened. Nothing "
-                +"is sent with it, and nothing is fetched until you tap Update: then the build is fetched "
-                +"from the repository's release, checked against its checksum and its signing key, and "
-                +"handed to Android, which asks before installing. Off, it looks only when you tap the "
-                +"version under the name on the first screen.",QUIET,MUTED)));
+            body.addView(selectable(label("One line of text is read from the repository when the pad is opened, with nothing "
+                +"sent. Off, it looks only when you tap the version under the name on the first screen.",QUIET,MUTED)));
         }
+        // The GitHub build installs its own updates, as it always did, unless this is turned off (decision 378). The F-Droid
+        // build has no installer and no switch; nor has a pad from Google Play, which allows no update but its own. Where an
+        // F-Droid client installed our GitHub build (one key, so it can), the line says the switch goes round F-Droid's checks.
+        final String installer=installer();
+        if(UpdateWay.switchShown(BuildConfig.CHANNEL,installer)) {
+            body.addView(switchRow("Fetch updates and install them here",
+                getSharedPreferences("settings",MODE_PRIVATE).getBoolean("update_install",UpdateWay.INSTALL_BY_DEFAULT),on->{
+                    final boolean kept=on;
+                    background.submit(()->{getSharedPreferences("settings",MODE_PRIVATE).edit()
+                        .putBoolean("update_install",kept).apply();return null;},done->{},e->{});
+                }));
+            body.addView(selectable(label(UpdateWay.fromFDroid(installer)
+                ?"Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing. This goes round F-Droid's checks."
+                :"Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing.",QUIET,MUTED)));
+        }
+        String store=UpdateWay.storeName(BuildConfig.CHANNEL,installer);
+        if(!store.isEmpty())body.addView(label(Say.t("Installed from {0}, which brings its updates.",store),QUIET,MUTED));
+    }
+
+    /** The package that installed this app (F-Droid, Play, the package installer), or empty where Android does not say. */
+    private String installer() {
+        try {
+            String who;
+            if(android.os.Build.VERSION.SDK_INT>=30)who=getPackageManager().getInstallSourceInfo(getPackageName()).getInstallingPackageName();
+            else {
+                @SuppressWarnings("deprecation") String old=getPackageManager().getInstallerPackageName(getPackageName());
+                who=old;
+            }
+            return who==null?"":who;
+        } catch(Exception unknown){return "";}
     }
 
     /** Security is a part of Settings: every switch lives in the one place. */
@@ -2431,6 +2458,8 @@ public final class MainActivity extends Activity {
         final String build=version();
         // A new install: its language asked first, so README and everything else come in it (decision 232); the rest once
         // it is chosen, the app drawn again in it. One in use, never confirmed, asked once it is open (decision 240).
+        // The paper before that box: until it is taken every colour is 0, see-through, and the languages were there unseen.
+        usePaper(paperNow());
         if(languageFirst())return;
         background.submit(()->{store.sharedWithMeBecomesAPlace();boolean welcomed=store.welcome(build);
                 // Read me with private notes in it, where it still says what an earlier build wrote (decision 111).
@@ -2465,7 +2494,6 @@ public final class MainActivity extends Activity {
         Post.filesMoved=filesMoved;
         // Stamps still waiting for Minima when the app last stopped, looked for again (decision 218).
         PhoneStamp.resume(this);
-        usePaper(paperNow());
         cards=getSharedPreferences("settings",MODE_PRIVATE).getBoolean("cards",true);
         whoWrote=getSharedPreferences("settings",MODE_PRIVATE).getBoolean("whoWrote",true);
         awayOnHome=getSharedPreferences("settings",MODE_PRIVATE).getBoolean("awayOnHome",true);
@@ -2708,7 +2736,9 @@ public final class MainActivity extends Activity {
         // Translate, beside Copy when words are chosen (docs/TRANSLATION.md): only those words.
         page.setCustomSelectionActionModeCallback(new android.view.ActionMode.Callback(){
             static final int TRANSLATE=0x7472;
-            @Override public boolean onCreateActionMode(android.view.ActionMode mode,android.view.Menu menu){menu.add(0,TRANSLATE,200,Say.t("Translate"));return true;}
+            // Not offered where this build carries no engine (the F-Droid build, a build from the public workflow; decision 377):
+            // the packs would be downloaded first and only then would it say it cannot translate.
+            @Override public boolean onCreateActionMode(android.view.ActionMode mode,android.view.Menu menu){if(PhoneTranslate.engine(MainActivity.this)!=null)menu.add(0,TRANSLATE,200,Say.t("Translate"));return true;}
             @Override public boolean onPrepareActionMode(android.view.ActionMode mode,android.view.Menu menu){return false;}
             @Override public boolean onActionItemClicked(android.view.ActionMode mode,android.view.MenuItem item) {
                 if(item.getItemId()!=TRANSLATE||page==null)return false;
@@ -5284,7 +5314,7 @@ public final class MainActivity extends Activity {
             // The open note's tabs (decision 142): where it has none, the strip is not shown and they begin here.
             if(here.kind==NoteStore.Branch.Kind.PAGE&&isOpen(NoteStore.Branch.Kind.PAGE,here.id)&&!readOnly)sheet.row("Add a tab",this::addTab);
             // Into another language on this phone (docs/TRANSLATION.md): the tab on the screen.
-            if(here.kind==NoteStore.Branch.Kind.PAGE&&isOpen(NoteStore.Branch.Kind.PAGE,here.id))sheet.row("Translate…",this::translateTab);
+            if(here.kind==NoteStore.Branch.Kind.PAGE&&isOpen(NoteStore.Branch.Kind.PAGE,here.id)&&PhoneTranslate.engine(this)!=null)sheet.row("Translate…",this::translateTab);
             // A collection keeps files as a note does. The clip at the foot of its level went with the level, so a file is
             // added from here - or dropped on its pop-up from another app (docs/HOME.md, decision 23).
             if(here.kind==NoteStore.Branch.Kind.COLLECTION)sheet.row("Add a file…",()->attach(here.kind,here.id));
@@ -9683,9 +9713,30 @@ public final class MainActivity extends Activity {
      * as an error from the installer.
      */
     private void announce(final String newest) {
+        // Switched off, the F-Droid build, or a pad from a store: the page or the store, never a fetch (decision 378).
+        final String installer=installer();
+        UpdateWay.Way way=UpdateWay.way(BuildConfig.CHANNEL,installer,
+            getSharedPreferences("settings",MODE_PRIVATE).getBoolean("update_install",UpdateWay.INSTALL_BY_DEFAULT));
+        if(way==UpdateWay.Way.STORE) {
+            new Box().setTitle(Say.t("v{0} is out",newest)).setMessage(Say.t("This phone has v{0}",version()))
+                .setPositiveButton(Say.t("Open in {0}",UpdateWay.storeName(BuildConfig.CHANNEL,installer)),(d,w)->openStore(installer)).show();
+            return;
+        }
+        if(way==UpdateWay.Way.PAGE) {
+            new Box().setTitle(Say.t("v{0} is out",newest)).setMessage(Say.t("This phone has v{0}",version()))
+                .setPositiveButton("Open the download page",(d,w)->openAddress(DOWNLOAD)).show();
+            return;
+        }
         new Box().setTitle(Say.t("v{0} is out",newest))
             .setMessage(Say.t("This phone has v{0}.\n\nUpdate fetches the build from the repository, checks it, and hands it to Android, which asks before installing.",version()))
             .setPositiveButton("Update",(d,w)->fetchUpdate(newest)).show();
+    }
+
+    /** The store the app came from, at its listing: in its own app if that opens, else on the web. */
+    private void openStore(String installer) {
+        String app=UpdateWay.storeApp(BuildConfig.CHANNEL,installer);
+        if(!app.isEmpty()&&started(new Intent(Intent.ACTION_VIEW,Uri.parse("market://details?id="+getPackageName())).setPackage(app)))return;
+        openAddress(UpdateWay.storePage(BuildConfig.CHANNEL,installer,getPackageName()));
     }
 
     /** Where a fetched build waits to be handed over. Emptied at every opening: nothing is kept here. */
@@ -11703,6 +11754,10 @@ public final class MainActivity extends Activity {
     final class Box extends AlertDialog.Builder {
         Box(){super(MainActivity.this);}
 
+        /** A box that has to be answered (the first start's language): no tap beside it and no Back closes it. */
+        private boolean stays;
+        @Override public AlertDialog.Builder setCancelable(boolean can){stays=!can;return super.setCancelable(can);}
+
         // Its words in the language chosen (decision 160), looked up by their English.
         @Override public AlertDialog.Builder setTitle(CharSequence title){return super.setTitle(title==null?null:Say.t(title.toString()));}
         @Override public AlertDialog.Builder setMessage(CharSequence message){return super.setMessage(message==null?null:Say.t(message.toString()));}
@@ -11751,7 +11806,8 @@ public final class MainActivity extends Activity {
                         catch(java.lang.reflect.InvocationTargetException thrown){throw thrown.getCause();}
                     }));
             }
-            made.setCanceledOnTouchOutside(true);
+            // Said true, this makes a box cancelable again, Back included, whatever setCancelable said before it.
+            made.setCanceledOnTouchOutside(!stays);
             final View whole=made.getWindow()==null?null:made.getWindow().getDecorView();
             if(whole==null)return made;
             final boolean[] began={false};
@@ -11769,7 +11825,7 @@ public final class MainActivity extends Activity {
                         boolean leave=began[0]&&off;began[0]=false;
                         // Said as a click as well as acted on, so whatever drives the screen without a
                         // finger hears that something was pressed.
-                        if(leave){v.performClick();made.cancel();}
+                        if(leave&&!stays){v.performClick();made.cancel();}
                         return leave;
                     case MotionEvent.ACTION_CANCEL: began[0]=false;return false;
                     default: return began[0];
@@ -13611,7 +13667,9 @@ public final class MainActivity extends Activity {
     });
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);if(Post.filesMoved==filesMoved)Post.filesMoved=null;if(lockedOut){super.onDestroy();return;}
         background.submit(()->{if(core!=null)core.close();return null;},done->{},e->{});
-        network.abandon();chores.abandon();lookout.abandon();background.close();super.onDestroy();}
+        // Made only after the first start's language box: closed from it, or drawn again in the language picked, there are none yet.
+        for(Background one:new Background[]{network,chores,lookout})if(one!=null)one.abandon();
+        background.close();super.onDestroy();}
 
     /**
      * On screen: what lands is said here, as it lands, rather than by the phone.
@@ -13800,6 +13858,8 @@ public final class MainActivity extends Activity {
         // In front, and watching: what arrived meanwhile is seen, so its one line goes and its count starts again (the owner,
         // 2026-10-22, "cleared when the app is opened"; decision 236). Here and not before the lock: the unlock page saw nothing.
         Listening.seen(this);
+        // Still at the first start's language box: nothing to catch up with, and no workers to do it until a language is picked.
+        if(network==null)return;
         for(Hello.Said them:Listening.unanswered())somebodyAccepted(them);
         // Only on coming back. The first time, the screen was drawn from the notebook a moment ago.
         if(!beenAway)return;
@@ -14288,6 +14348,8 @@ public final class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         if(lockedOut)return;
+        // The first start's language box is up (see onStart): a language first. A share, still the screen's intent, is asked after.
+        if(network==null)return;
         if(opened(intent))return;
         // Something shared, asked about once the pad is back on screen: coming back is where it finds out
         // whether the notebook locked again while it was away, and if it did the password comes first and

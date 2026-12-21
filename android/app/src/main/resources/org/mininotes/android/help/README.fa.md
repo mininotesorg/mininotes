@@ -1,4 +1,4 @@
-<!-- Translated from README.md, SHA-256 974676a5b8610c2363af3db0224eda7faba1672b112ebb1cbb9ccb2ca928a31e -->
+<!-- Translated from README.md, SHA-256 b69c5127537b9cfe6c4b4dda04f77843968e8e86a2ff97251a2e5379998cfb84 -->
 
 # Mininotes
 
@@ -677,7 +677,7 @@ Mininotes به یازده زبان سخن می‌گوید: انگلیسی، فر
 
 ## 20. خودتان بسازید
 
-**Android** به JDK 17 و Android SDK (compileSdk 36) نیاز دارد:
+**Android** به JDK 17 و Android SDK (compileSdk 37) نیاز دارد:
 
 ```sh
 cd android

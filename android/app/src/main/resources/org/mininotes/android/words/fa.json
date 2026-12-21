@@ -3560,5 +3560,10 @@
  "Find a setting": "یافتن یک تنظیم",
  "It is back on Home:": "دوباره در خانه است:",
  "It is back in “{0}”:": "دوباره در «{0}» است:",
- "Rename note": "تغییر نام یادداشت"
+ "Rename note": "تغییر نام یادداشت",
+ "One line of text is read from the repository when the pad is opened, with nothing sent. Off, it looks only when you tap the version under the name on the first screen.": "با باز شدن دفترچه، یک خط متن از مخزن خوانده می‌شود و چیزی فرستاده نمی‌شود. خاموش، فقط وقتی نسخهٔ زیر نام را در صفحهٔ اول لمس کنید جستجو می‌کند.",
+ "Fetch updates and install them here": "به‌روزرسانی‌ها را بگیرد و همین‌جا نصب کند",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing. This goes round F-Droid's checks.": "خاموش، به‌روزرسانی صفحهٔ دانلود را باز می‌کند. روشن، دفترچه نسخه را می‌گیرد، با چک‌سام و کلید امضا بررسی می‌کند و Android پیش از نصب می‌پرسد. این کار از بررسی‌های F-Droid نمی‌گذرد.",
+ "Installed from {0}, which brings its updates.": "نصب‌شده از {0}، که به‌روزرسانی‌هایش را می‌آورد.",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing.": "خاموش، به‌روزرسانی صفحهٔ دانلود را باز می‌کند. روشن، دفترچه نسخه را می‌گیرد، با چک‌سام و کلید امضا بررسی می‌کند و Android پیش از نصب می‌پرسد."
 }

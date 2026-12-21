@@ -3560,5 +3560,10 @@
  "Find a setting": "設定を探す",
  "It is back on Home:": "ホームに戻りました:",
  "It is back in “{0}”:": "「{0}」に戻りました:",
- "Rename note": "ノートの名前を変更"
+ "Rename note": "ノートの名前を変更",
+ "One line of text is read from the repository when the pad is opened, with nothing sent. Off, it looks only when you tap the version under the name on the first screen.": "パッドを開くとリポジトリから 1 行のテキストを読み取ります。何も送信しません。オフの場合は、最初の画面で名前の下のバージョンをタップしたときだけ確認します。",
+ "Fetch updates and install them here": "更新をダウンロードしてここでインストール",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing. This goes round F-Droid's checks.": "オフの場合、「更新」はダウンロードページを開きます。オンの場合、パッドがビルドをダウンロードし、チェックサムと署名鍵で確認して、インストール前に Android が確認します。これは F-Droid のチェックを経由しません。",
+ "Installed from {0}, which brings its updates.": "{0} からインストール済み。更新は {0} が届けます。",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing.": "オフの場合、「更新」はダウンロードページを開きます。オンの場合、パッドがビルドをダウンロードし、チェックサムと署名鍵で確認して、インストール前に Android が確認します。"
 }

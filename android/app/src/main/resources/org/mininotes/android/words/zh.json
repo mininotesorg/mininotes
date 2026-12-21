@@ -3560,5 +3560,10 @@
  "Find a setting": "查找设置",
  "It is back on Home:": "已放回主页：",
  "It is back in “{0}”:": "已放回“{0}”：",
- "Rename note": "重命名笔记"
+ "Rename note": "重命名笔记",
+ "One line of text is read from the repository when the pad is opened, with nothing sent. Off, it looks only when you tap the version under the name on the first screen.": "打开记事本时从仓库读取一行文字，不发送任何内容。关闭时，只有点按首屏名称下方的版本号才会检查。",
+ "Fetch updates and install them here": "在此下载并安装更新",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing. This goes round F-Droid's checks.": "关闭时，“更新”会打开下载页面。开启时，记事本会下载该版本，用校验和与签名密钥检查，安装前由 Android 询问。这会绕过 F-Droid 的检查。",
+ "Installed from {0}, which brings its updates.": "从 {0} 安装，由它提供更新。",
+ "Off, Update opens the download page. On, the pad fetches the build, checks it against its checksum and signing key, and Android asks before installing.": "关闭时，“更新”会打开下载页面。开启时，记事本会下载该版本，用校验和与签名密钥检查，安装前由 Android 询问。"
 }
