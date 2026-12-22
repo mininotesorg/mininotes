@@ -61,7 +61,7 @@ final class PhoneAlbum {
 
     private static byte[] bytes(NoteStore store,NoteStore.Held file) throws java.io.IOException {
         if(file.bytes>MOST)return null;
-        ByteArrayOutputStream out=new ByteArrayOutputStream();PhoneLock.copyOut(store.fileFor(file.id),out);return out.toByteArray();
+        ByteArrayOutputStream out=new ByteArrayOutputStream();PhoneLock.copyOut(store,file.id,out);return out.toByteArray();
     }
     /** Decoded with every n-th pixel, and turned as its camera said. */
     private static Bitmap decode(byte[] raw,int step) {
@@ -128,7 +128,7 @@ final class PhoneAlbum {
             ImageView square=new ImageView(a);square.setScaleType(ImageView.ScaleType.CENTER_CROP);
             GradientDrawable ground=new GradientDrawable();ground.setColor(a.LINE);ground.setCornerRadius(a.dp(8));
             square.setBackground(ground);square.setClipToOutline(true);
-            square.setContentDescription(one.held.name);
+            square.setContentDescription(Say.t("{0}",one.held.name));
             square.setOnClickListener(v->open(a,pictures,at));
             square.setOnLongClickListener(v->{a.homeScreen().fileMenu(v,one.line);return true;});
             GridLayout.LayoutParams place=new GridLayout.LayoutParams(GridLayout.spec(i/across),GridLayout.spec(i%across));
@@ -197,7 +197,7 @@ final class PhoneAlbum {
         private void said() {
             Picture now=shown();if(now==null)return;
             name.setText(now.held.name);where.setText(Album.position(at,pictures.size()));
-            room.setContentDescription(now.held.name+", "+where.getText());
+            room.setContentDescription(Say.t("{0}, {1}",now.held.name,where.getText()));
             large.invalidate();
         }
         /** Back, or ×: the album under it again. Whether it was up. */

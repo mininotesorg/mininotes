@@ -90,7 +90,7 @@ final class SyncStatus {
             this(address,name,mark,linked,listedIn,listing,linking,"");
         }
         /** Where they stand, in the words a tap on their round shows: the writing and the files (see Waits.person). */
-        String standing(){return says==null||says.isEmpty()?mark.person():says;}
+        String standing(){return says==null||says.isEmpty()?Say.t(mark.person()):says;}
         /** What a tap on their round says: who, then where they stand, in plain words. */
         String called(){return name.isEmpty()?Say.t("A paired device"):name;}
         /** What the round of somebody not linked says: being linked through the list and waiting for them, or not at all. */
@@ -110,9 +110,10 @@ final class SyncStatus {
         String from=key!=null&&!key.isBlank()?key.trim():address==null?"":address.trim();
         if(from.isEmpty())return "";
         byte[] print=Sha3.of(from.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        StringBuilder hex=new StringBuilder("device ");
+        StringBuilder hex=new StringBuilder();
         for(int i=0;i<3;i++)hex.append(String.format(java.util.Locale.ROOT,"%02X",print[i]&0xff));
-        return hex.toString();
+        // A name for screens only, never kept or matched: in the language in use.
+        return Say.t("device {0}",hex.toString());
     }
 
     /** Everybody a note reaches and where each stands with it, in the order they were given it. */

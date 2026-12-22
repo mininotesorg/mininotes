@@ -82,13 +82,15 @@ enum SyncMark {
 
     /** What the mark says, and what pressing it does, for a screen reader: no tooltip shows it. */
     String said(String device) {
+        // In the language in use; "this phone" and "this PC", what the apps pass, each a sentence whole (no fragment to glue).
         return switch(this) {
-            case HERE -> "Only on "+device+". Opens sharing.";
-            case WAITING -> "Changes waiting to go. Says what waits, and sends them.";
-            case SENT -> "Sent, waiting for the others to confirm. Opens who has it.";
-            case GONE -> "Everybody has this version. Opens who has it.";
-            case PAUSED -> "Paused, not taking in changes. Opens who has it.";
-            case STUCK -> "A device has not been reachable for a long time. Opens who has it.";
+            case HERE -> "this phone".equals(device)?Say.t("Only on this phone. Opens sharing.")
+                :"this PC".equals(device)?Say.t("Only on this PC. Opens sharing."):Say.t("Only on {0}. Opens sharing.",device);
+            case WAITING -> Say.t("Changes waiting to go. Says what waits, and sends them.");
+            case SENT -> Say.t("Sent, waiting for the others to confirm. Opens who has it.");
+            case GONE -> Say.t("Everybody has this version. Opens who has it.");
+            case PAUSED -> Say.t("Paused, not taking in changes. Opens who has it.");
+            case STUCK -> Say.t("A device has not been reachable for a long time. Opens who has it.");
         };
     }
 

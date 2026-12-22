@@ -188,7 +188,7 @@ final class Folder {
         shown="";thing=null;
         scrim=new FrameLayout(a);
         scrim.setBackgroundColor(DIM);
-        scrim.setContentDescription("Close "+last().name);
+        scrim.setContentDescription(Say.t("Close {0}",last().name));
         // A tap on the dimmed grid round the card closes it, as a tap outside every box here does.
         scrim.setOnClickListener(v->close());
         LinearLayout body=a.column();
@@ -474,7 +474,7 @@ final class Folder {
         GradientDrawable shape=new GradientDrawable();shape.setCornerRadius(a.dp(10));
         if(primary)shape.setColor(a.ACCENT);else{shape.setColor(a.CARD);shape.setStroke(Math.max(1,a.dp(1)),MainActivity.mix(a.WARN,a.PAPER,0.55f));}
         button.setBackground(shape);
-        button.setContentDescription(said+" "+(about==null?"":about));
+        button.setContentDescription(Say.t(about==null?"{0}":"{0}, {1}",Say.t(said),about));
         button.setOnClickListener(v->does.run());
         return button;
     }
@@ -524,7 +524,7 @@ final class Folder {
             back.setSingleLine(true);back.setEllipsize(TextUtils.TruncateAt.END);back.setGravity(Gravity.CENTER_VERTICAL);
             back.setMaxWidth(width()/3);back.setMinHeight(a.dp(48));back.setPadding(a.dp(10),0,a.dp(8),0);
             back.setBackgroundResource(a.borderlessFeedback());
-            back.setContentDescription("Back to "+above);
+            back.setContentDescription(Say.t("Back to {0}",above));
             back.setOnClickListener(v->up());
             head.addView(back,new LinearLayout.LayoutParams(-2,-2));
             this.back=back;
@@ -550,7 +550,7 @@ final class Folder {
             FrameLayout reach=new FrameLayout(a);
             reach.addView(IconFace.view(a,face,a.dp(26)),new FrameLayout.LayoutParams(a.dp(26),a.dp(26),Gravity.CENTER));
             reach.setBackgroundResource(a.borderlessFeedback());
-            reach.setContentDescription("The folder's icon. Tap to change it.");
+            reach.setContentDescription(Say.t("The folder's icon. Tap to change it."));
             final NoteStore.Branch about=thing;
             reach.setOnClickListener(v->a.picker().open(about));
             named.addView(reach,new LinearLayout.LayoutParams(a.dp(40),a.dp(48)));

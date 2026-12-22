@@ -30,12 +30,18 @@ final class DesktopIcon {
     /** Build a Windows icon with PNG entries at native shell sizes. */
     public static void main(String[] args) throws Exception {
         Path folder=Path.of(args[0]);Files.createDirectories(folder);
+        Files.write(folder.resolve("Mininotes.ico"),ico(DesktopIcon::image));
+        ImageIO.write(image(256),"png",folder.resolve("Mininotes.png").toFile());
+    }
+
+    /** A Windows icon of PNG entries at the shell's sizes, each drawn at its own size: also the folder mark's (DesktopFolderMark). */
+    static byte[] ico(java.util.function.IntFunction<BufferedImage> drawn) throws IOException {
         int[] sizes={16,20,24,32,40,48,64,128,256};
         byte[][] entries=new byte[sizes.length][];
         int length=6+16*sizes.length;
         for(int i=0;i<sizes.length;i++) {
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-            ImageIO.write(image(sizes[i]),"png",bytes);entries[i]=bytes.toByteArray();length+=entries[i].length;
+            ImageIO.write(drawn.apply(sizes[i]),"png",bytes);entries[i]=bytes.toByteArray();length+=entries[i].length;
         }
         ByteBuffer ico=ByteBuffer.allocate(length).order(ByteOrder.LITTLE_ENDIAN);
         ico.putShort((short)0).putShort((short)1).putShort((short)sizes.length);
@@ -46,7 +52,6 @@ final class DesktopIcon {
             offset+=entries[i].length;
         }
         for(byte[] entry:entries)ico.put(entry);
-        Files.write(folder.resolve("Mininotes.ico"),ico.array());
-        ImageIO.write(image(256),"png",folder.resolve("Mininotes.png").toFile());
+        return ico.array();
     }
 }

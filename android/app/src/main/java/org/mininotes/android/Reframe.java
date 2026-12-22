@@ -35,7 +35,7 @@ final class Reframe {
         TextView back=a.label("Back",MainActivity.READING,0xFFFFFFFF);back.setPadding(a.dp(12),a.dp(12),a.dp(12),a.dp(12));
         back.setOnClickListener(v->over.dismiss());
         TextView turn=a.label("↻",Math.round(MainActivity.READING*1.4f),0xFFFFFFFF);turn.setPadding(a.dp(16),a.dp(8),a.dp(16),a.dp(8));
-        turn.setContentDescription("Turn a quarter");turn.setOnClickListener(v->frame.turn());
+        turn.setContentDescription(Say.t("Turn a quarter"));turn.setOnClickListener(v->frame.turn());
         View use=a.primary("Use",()->{Bitmap made=frame.square(side);over.dismiss();done.accept(made);});
         bar.addView(back);
         View gap=new View(a);bar.addView(gap,new LinearLayout.LayoutParams(0,1,1));
@@ -66,7 +66,7 @@ final class Reframe {
                     dx=cx-(cx-dx)*f;dy=cy-(cy-dy)*f;keepCovered();invalidate();return true;
                 }
             });
-            setContentDescription("The picture, to move and zoom");
+            setContentDescription(Say.t("The picture, to move and zoom"));
         }
 
         /** The round: in the middle, as wide as the screen lets it with room around. */

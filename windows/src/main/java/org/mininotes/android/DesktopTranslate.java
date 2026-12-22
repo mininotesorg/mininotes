@@ -249,7 +249,7 @@ final class DesktopTranslate {
 
         JTextArea result=new JTextArea(10,44);result.setEditable(false);result.setLineWrap(true);result.setWrapStyleWord(true);
         result.setFont(DesktopUi.BODY.deriveFont(15f));result.setBorder(BorderFactory.createEmptyBorder(10,12,10,12));result.setBackground(DesktopUi.CARD);
-        result.getAccessibleContext().setAccessibleName("Translation");
+        result.getAccessibleContext().setAccessibleName(Say.t("Translation"));
         JScrollPane scroll=new JScrollPane(result);scroll.setBorder(BorderFactory.createLineBorder(DesktopUi.LINE));
         DesktopUi.Text said=DesktopUi.quiet(" ");
         JButton fetchPacks=DesktopUi.primary("Download",()->{});fetchPacks.setVisible(false);

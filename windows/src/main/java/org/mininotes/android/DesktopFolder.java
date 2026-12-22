@@ -399,7 +399,7 @@ final class DesktopFolder extends JComponent {
             GridBagConstraints at=new GridBagConstraints();at.anchor=GridBagConstraints.WEST;at.weightx=1;at.fill=GridBagConstraints.HORIZONTAL;wordsMiddle.add(words,at);
             left.add(wordsMiddle);
             JButton refuse=DesktopUi.danger(FirstShare.REFUSE,()->pad.refuseWaiting(one)),accept=DesktopUi.primary(FirstShare.ACCEPT,()->pad.acceptWaiting(one));
-            refuse.getAccessibleContext().setAccessibleName(FirstShare.REFUSE+" "+one.name);accept.getAccessibleContext().setAccessibleName(FirstShare.ACCEPT+" "+one.name);
+            refuse.getAccessibleContext().setAccessibleName(Say.t("Refuse {0}",one.name));accept.getAccessibleContext().setAccessibleName(Say.t("Accept {0}",one.name));
             JPanel line=DesktopUi.row(left,DesktopUi.actions(refuse,accept));line.setName("waiting "+one.name);
             list.add(line);
         }
@@ -454,7 +454,7 @@ final class DesktopFolder extends JComponent {
             JButton back=new JButton("‹  "+(above==null||above.isBlank()?Say.t("Untitled"):above));
             back.putClientProperty(com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE,com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
             back.setFont(DesktopUi.BODY.deriveFont(13f));back.setForeground(DesktopUi.QUIET);back.setFocusPainted(false);
-            back.setToolTipText(Say.t("Back to {0} (Esc)",above));back.getAccessibleContext().setAccessibleName("Back to "+above);
+            back.setToolTipText(Say.t("Back to {0} (Esc)",above));back.getAccessibleContext().setAccessibleName(Say.t("Back to {0}",above));
             back.addActionListener(e->up());left.add(back);
             this.back=back;
         }
@@ -469,7 +469,7 @@ final class DesktopFolder extends JComponent {
         if(menu!=null) {
             JButton more=new JButton(Desktop.dots());
             more.putClientProperty(com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE,com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
-            more.setFocusPainted(false);more.setToolTipText(Say.t("Menu"));more.getAccessibleContext().setAccessibleName("Menu");
+            more.setFocusPainted(false);more.setToolTipText(Say.t("Menu"));more.getAccessibleContext().setAccessibleName(Say.t("Menu"));
             more.addActionListener(e->menu.get().show(more,0,more.getHeight()));
             right.add(more);
         }
@@ -486,7 +486,7 @@ final class DesktopFolder extends JComponent {
             name.setCursor(Cursor.getPredefinedCursor(Cursor.TEXT_CURSOR));name.setToolTipText(Say.t("Click to rename (F2)"));
             name.addMouseListener(new MouseAdapter(){public void mouseClicked(MouseEvent e){if(SwingUtilities.isLeftMouseButton(e))startNaming();}});
         }
-        name.getAccessibleContext().setAccessibleName(place?said:"Folder "+said);
+        name.getAccessibleContext().setAccessibleName(place?said:Say.t("The folder {0}",said));
         if(place) {
             // A place's own face before its name, as a collection's is (the owner, 2026-10-03: "their icon displayed at the top
             // beside the name just like other assets").
@@ -500,7 +500,7 @@ final class DesktopFolder extends JComponent {
         JButton face=new JButton(DesktopHome.faceIcon(()->thing,FACE,()->pad.usual));
         face.putClientProperty(com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE,com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
         face.setMargin(new Insets(2,2,2,2));face.setFocusPainted(false);face.setToolTipText(Say.t("Change its icon"));
-        face.getAccessibleContext().setAccessibleName("The folder's icon: choose another");
+        face.getAccessibleContext().setAccessibleName(Say.t("The folder's icon: choose another"));
         face.addActionListener(e->{if(thing!=null)DesktopIconPicker.open(pad,thing);});
         JPanel named=new JPanel(new GridBagLayout());named.setOpaque(false);
         GridBagConstraints at=new GridBagConstraints();at.insets=new Insets(0,0,0,8);named.add(face,at);at.insets=new Insets(0,0,0,0);named.add(name,at);
@@ -540,7 +540,7 @@ final class DesktopFolder extends JComponent {
     void startNaming() {
         if(naming!=null||thing==null||listing())return;
         JTextField field=new JTextField(thing.name);field.setFont(DesktopUi.BODY.deriveFont(Font.BOLD,18f));field.setHorizontalAlignment(SwingConstants.CENTER);
-        field.getAccessibleContext().setAccessibleName("Name of the folder");field.setToolTipText(Say.t("Type a name, then Enter"));
+        field.getAccessibleContext().setAccessibleName(Say.t("Name of the folder"));field.setToolTipText(Say.t("Type a name, then Enter"));
         naming=field;
         Component was=((BorderLayout)head.getLayout()).getLayoutComponent(BorderLayout.CENTER);if(was!=null)head.remove(was);
         JPanel holder=new JPanel(new GridBagLayout());holder.setOpaque(false);

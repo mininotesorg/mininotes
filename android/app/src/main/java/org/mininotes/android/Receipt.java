@@ -382,6 +382,12 @@ final class Receipt {
      * goes on getting changes of whole lines. A build from before reads this number as nothing.
      */
     static final int CHANGES_INSIDE=45;
+    /**
+     * "This build reads a mirrors card" (decisions 379, 380; see {@link MirrorCard}): where a folder is kept outside on a
+     * device, and what was put in the bin or put back inside one. Said to the owner's own devices, as {@link #STAMPS} is; the
+     * card ({@code MNO1}) is never sealed for a device that has not said it. A build from before reads this number as nothing.
+     */
+    static final int MIRRORS=46;
 
     private Receipt(){}
 

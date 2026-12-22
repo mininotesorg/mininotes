@@ -43,7 +43,7 @@ final class DesktopRecorder extends JPanel {
     DesktopRecorder(Desktop app) {
         super(new FlowLayout(FlowLayout.LEFT,8,0));this.app=app;
         setOpaque(false);setVisible(false);setBorder(BorderFactory.createEmptyBorder(4,12,4,6));
-        JLabel dot=new JLabel(dot());dot.getAccessibleContext().setAccessibleName("Recording");
+        JLabel dot=new JLabel(dot());dot.getAccessibleContext().setAccessibleName(Say.t("Recording"));
         time.setFont(DesktopUi.BODY.deriveFont(Font.BOLD,14f));time.setForeground(Desktop.INK);
         JLabel limit=new JLabel(Recording.limit(Recording.PC_RATE));limit.setFont(DesktopUi.BODY.deriveFont(12f));limit.setForeground(Desktop.QUIET);
         JButton cancel=new JButton(Say.t("Cancel"));cancel.setFocusPainted(false);cancel.setToolTipText(Say.t("Stop and throw this recording away"));
@@ -116,6 +116,7 @@ final class DesktopRecorder extends JPanel {
         String why=now.ended;end();
         if(why.equals(Take.CAPPED))keep(now,Recording.CAPPED,false);
         else if(why.equals(Take.SILENT))silent();
+        else if(why.equals(Take.GONE))app.status.setText(Say.t("The microphone went away. Nothing was kept."));
         else app.status.setText(Say.t("The recording stopped: {0}. Nothing was kept.",why));
     }
 
@@ -153,7 +154,7 @@ final class DesktopRecorder extends JPanel {
 
     /** The recording itself, heard on a thread of its own so the window never waits on the microphone. */
     private static final class Take implements Runnable {
-        static final String CAPPED="capped",SILENT="silent";
+        static final String CAPPED="capped",SILENT="silent",GONE="gone";
         final String note,name;final Microphone mic;
         final ByteArrayOutputStream sound=new ByteArrayOutputStream(1<<20);
         Thread thread;
@@ -179,7 +180,7 @@ final class DesktopRecorder extends JPanel {
                     if(!anything&&heard>=Recording.PC_RATE*3L/2){ended=SILENT;return;}
                     if(HEADER+sound.size()+part.length/2>Recording.STOP_AT){ended=CAPPED;return;}
                 }
-            } catch(Exception e){ended=e.getMessage()==null?"the microphone went away":e.getMessage();}
+            } catch(Exception e){ended=e.getMessage()==null?GONE:e.getMessage();}
         }
     }
 

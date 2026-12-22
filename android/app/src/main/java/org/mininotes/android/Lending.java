@@ -109,7 +109,17 @@ public final class Lending extends ContentProvider {
             return ParcelFileDescriptor.open(copy,ParcelFileDescriptor.parseMode(mode==null?"r":mode));
         }
         if(mode!=null&&!mode.equals("r"))throw new FileNotFoundException("Read only");
-        File file=store().fileFor(held.id);
+        NoteStore.Where at=store().bytesAt(held.id);
+        if(at.isOutside()) {
+            // Its one copy is in a folder kept outside (decision 380e): read from there into a pipe, as a sealed one is.
+            if(!at.why().isEmpty())throw new FileNotFoundException("The file is gone");
+            try {
+                ParcelFileDescriptor[] pipe=ParcelFileDescriptor.createPipe();
+                new Thread(()->{try(java.io.OutputStream out=new ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])){store().copyOutside(at,out);}catch(java.io.IOException gone){/* they stopped reading */}},"mininotes-lending").start();
+                return pipe[0];
+            } catch(java.io.IOException e){throw new FileNotFoundException("Could not open the file");}
+        }
+        File file=at.inside();
         if(!file.isFile())throw new FileNotFoundException("The file is gone");
         if(!PhoneLock.sealed(file)&&!PhoneLock.packed(file))return ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY);
         // Sealed or packed (decision 112): opened into a pipe as the other app reads it, so no plain copy is ever written down

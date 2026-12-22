@@ -32,7 +32,7 @@ final class DesktopScanner {
             @Override protected void paintComponent(Graphics g0){Graphics2D g=(Graphics2D)g0.create();g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);g.setColor(new Color(32,36,33));g.fillRoundRect(0,0,getWidth(),getHeight(),14,14);g.dispose();}
         };screen.setOpaque(false);screen.setBorder(BorderFactory.createEmptyBorder(6,6,6,6));screen.add(preview);
         DesktopUi.Text progress=DesktopUi.quiet("Start the camera, open a picture of the code, or paste a link.");
-        JComboBox<String> cameras=DesktopUi.combo(new String[]{"Default camera"});cameras.setPreferredSize(new Dimension(220,cameras.getPreferredSize().height));cameras.getAccessibleContext().setAccessibleName("Camera");
+        JComboBox<String> cameras=DesktopUi.combo(new String[]{"Default camera"});cameras.setPreferredSize(new Dimension(220,cameras.getPreferredSize().height));cameras.getAccessibleContext().setAccessibleName(Say.t("Camera"));
         // The camera is the one way in, filled, at the top; a picture, a link and my own code are the quiet others, under it
         // (decision 258: "Paste a link stays as the quiet secondary way"). Side by side at the top they ran into each other.
         JButton camera=DesktopUi.primary("Start camera",()->{}),image=DesktopUi.quietButton("Open a picture…",()->{}),paste=DesktopUi.quietButton("Paste a link or picture",()->{});

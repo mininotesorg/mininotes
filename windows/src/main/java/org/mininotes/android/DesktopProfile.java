@@ -78,7 +78,7 @@ final class DesktopProfile {
         // Your Parlons! address, set once and sent by itself to everybody you are paired with (the owner, 2026-10-11; decision 147).
         DesktopUi.gap(you,14);
         JTextField parlons=new JTextField(24);parlons.setName("profileParlons");parlons.putClientProperty("JTextField.placeholderText",Parlons.HINT);
-        parlons.getAccessibleContext().setAccessibleName("Your Parlons! address");
+        parlons.getAccessibleContext().setAccessibleName(Say.t("Your Parlons! address"));
         // Blank until a save says how it went: the address goes by itself, so nothing is said before (decision 302).
         DesktopUi.Text parlonsHelp=DesktopUi.quiet(" ");
         JButton keepParlons=app.button("Save",()->{
@@ -319,7 +319,7 @@ final class DesktopProfile {
         if(field!=null&&field.isEnabled())field.requestFocusInWindow();
     }    static void render(Connection value,JLabel qr,JTextArea address,JTextArea permanent,JLabel state) {
         if(!address.getText().equals(value.address))address.setText(value.address);
-        String permanentText=value.permanent.isEmpty()?"Not published yet":value.permanent;
+        String permanentText=value.permanent.isEmpty()?Say.t("Not published yet"):value.permanent;
         if(!permanent.getText().equals(permanentText))permanent.setText(permanentText);
         // Only between the owner's devices there is no relay to count: the address is this PC's door at home.
         state.setText(value.onlyMine?(value.address.isEmpty()?"Only between your devices · not on a network":"Only between your devices · no relay")

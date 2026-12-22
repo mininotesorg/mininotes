@@ -69,7 +69,7 @@ final class OverviewScreen {
         layer=new FrameLayout(a);
         layer.setBackgroundColor((a.SHEET&0x00FFFFFF)|0xF0000000);
         layer.setElevation(a.dp(16));
-        layer.setContentDescription("Put the overview away");
+        layer.setContentDescription(Say.t("Put the overview away"));
         // A tap anywhere that is not a card puts it away, as a tap outside every box here does.
         layer.setOnClickListener(v->close());
         LinearLayout column=a.column();
@@ -267,7 +267,7 @@ final class OverviewScreen {
         }
         card.setBackground(paper);
         card.setForeground(a.getDrawable(a.touchFeedback()));
-        card.setContentDescription((one.kind==Overview.Kind.NOTE?"The note ":"The folder ")+name+". Tap to go to it.");
+        card.setContentDescription(Say.t(one.kind==Overview.Kind.NOTE?"The note {0}. Tap to go to it.":"The folder {0}. Tap to go to it.",name));
         card.setOnClickListener(v->{close();home.goTo(one);});
         // Held, as everything is (the owner, 2026-10-11: "make sure everything across the app has a contextual menu"): go to it,
         // or close its card, as throwing it up does.

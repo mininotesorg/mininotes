@@ -41,6 +41,8 @@ final class DesktopUi {
         String wanted=switch(language==null?"":language){case "hi"->"Nirmala UI";case "zh"->"Microsoft YaHei UI";case "ja"->"Yu Gothic UI";default->"Segoe UI";};
         return java.util.Arrays.asList(GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames()).contains(wanted)?wanted:"Segoe UI";
     }
+    /** The app's language as a Locale, for dates and months: the PC's own locale wrote them, not the language the app is set to. */
+    static java.util.Locale locale(){return java.util.Locale.forLanguageTag(Say.language());}
     /** A face that can draw these words: the app's own where it can, else one of Windows' faces for other scripts. */
     static Font fontFor(String words,Font usual) {
         if(words==null||usual.canDisplayUpTo(words)==-1)return usual;
@@ -142,7 +144,8 @@ final class DesktopUi {
                 @Override public void setVisible(boolean shown){super.setVisible(false);}
                 {setUpdatePolicy(javax.swing.text.DefaultCaret.NEVER_UPDATE);}
             });
-            getAccessibleContext().setAccessibleName(text);
+            // What is shown, in the language chosen: given the English, a screen reader read it in English.
+            getAccessibleContext().setAccessibleName(getText());
         }
         @Override public void setText(String text){super.setText(text);if(getAccessibleContext()!=null)getAccessibleContext().setAccessibleName(text);}
         /** Emoji in colour, painted over what is behind this text: a card, a bar or the paper. */
@@ -254,7 +257,7 @@ final class DesktopUi {
     static JCheckBox toggle(String accessibleName,boolean on) {
         JCheckBox box=new JCheckBox("",on);box.setOpaque(false);box.setFocusPainted(false);
         box.setIcon(new SwitchIcon());box.setSelectedIcon(new SwitchIcon());box.setDisabledIcon(new SwitchIcon());box.setDisabledSelectedIcon(new SwitchIcon());
-        box.getAccessibleContext().setAccessibleName(accessibleName);box.setToolTipText(null);
+        box.getAccessibleContext().setAccessibleName(Say.t(accessibleName));box.setToolTipText(null);
         box.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));return box;
     }
     private static final class SwitchIcon implements Icon {
@@ -560,7 +563,7 @@ final class DesktopUi {
             view.putClientProperty(FlatClientProperties.BUTTON_TYPE,FlatClientProperties.BUTTON_TYPE_TAB);
             view.putClientProperty(FlatClientProperties.STYLE,"tabUnderlineColor:#306348;tabUnderlineHeight:3;tabSelectedForeground:#2B302B");
             view.setFont(BODY.deriveFont(at==shown?Font.BOLD:Font.PLAIN,15f));view.setForeground(at==shown?INK:QUIET);view.setMargin(new Insets(6,14,8,14));
-            view.getAccessibleContext().setAccessibleName(names[at]+" view"+(at==shown?", shown":""));
+            view.getAccessibleContext().setAccessibleName(Say.t(at==shown?"{0} view, shown":"{0} view",Say.t(names[at])));
             view.addActionListener(e->{if(which!=shown)show.accept(which);else view.setSelected(true);});
             one.add(view);line.add(view);
         }
@@ -679,7 +682,7 @@ final class DesktopUi {
         for(Sharing.Level level:levels) {
             JRadioButton one=new JRadioButton(Say.t(level.words()),level==initial||initial==null&&buttons.isEmpty());one.setOpaque(false);
             one.setFont(BODY.deriveFont(Font.BOLD));one.setForeground(INK);one.setName(level.name());
-            one.getAccessibleContext().setAccessibleName(level.words()+". "+level.does());
+            one.getAccessibleContext().setAccessibleName(Say.t(level.words())+". "+Say.t(level.does()));
             group.add(one);buttons.add(one);add(body,one);
             Text does=note(level.does(),330,QUIET,BODY.deriveFont(13f));does.setBorder(BorderFactory.createEmptyBorder(0,26,0,0));
             // A click on the words picks the role, as a click on its name does.

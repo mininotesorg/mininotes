@@ -67,7 +67,7 @@ final class Dock {
         pill.setBackground(shape);
         handle.addView(pill,new FrameLayout.LayoutParams(a.dp(36),a.dp(4),Gravity.CENTER));
         handle.setBackgroundResource(a.borderlessFeedback());
-        handle.setContentDescription("Show Recent. Swipe up from the dock to do the same.");
+        handle.setContentDescription(Say.t("Show Recent. Swipe up from the dock to do the same."));
         handle.setOnClickListener(v->home.overview.open());
         strip.addView(handle,new LinearLayout.LayoutParams(-1,a.dp(22)));
         row=new LinearLayout(a);row.setGravity(Gravity.CENTER);
@@ -105,7 +105,7 @@ final class Dock {
             cell.addView(picture,new FrameLayout.LayoutParams(face,face,Gravity.CENTER));
             cell.setBackgroundResource(a.borderlessFeedback());
             // No word under it, as a phone's dock has none: the name is said to whoever is listening instead.
-            cell.setContentDescription(one.name);
+            cell.setContentDescription(Say.t("{0}",one.name));
             cell.setOnClickListener(v->opened(one));
             a.grabbable(cell,one);
             row.addView(cell,new LinearLayout.LayoutParams(across,a.dp(60)));

@@ -241,12 +241,12 @@ final class DesktopPeople {
     private static JMenuItem item(JPopupMenu menu,String label,Runnable go){JMenuItem item=DesktopMenus.item(label);item.addActionListener(e->go.run());menu.add(item);return item;}
     /** ⋮, for what can be done to the thing a line or a page is about. */
     private static JButton more(String name,JPopupMenu menu) {
-        JButton more=new JButton("⋮");more.setFocusPainted(false);more.getAccessibleContext().setAccessibleName("More for "+name);
+        JButton more=new JButton("⋮");more.setFocusPainted(false);more.getAccessibleContext().setAccessibleName(Say.t("More for {0}",name));
         more.addActionListener(e->menu.show(more,0,more.getHeight()));return more;
     }
     /** A line that opens a page: whatever it says on the left, › at its right, and a click anywhere on it going in. */
     private static JPanel opens(JComponent left,String name,Runnable go,JComponent before) {
-        JButton open=DesktopUi.quietButton("›",go);open.setFont(DesktopUi.BODY.deriveFont(22f));open.setMargin(new Insets(0,8,2,8));open.getAccessibleContext().setAccessibleName("Open "+name);
+        JButton open=DesktopUi.quietButton("›",go);open.setFont(DesktopUi.BODY.deriveFont(22f));open.setMargin(new Insets(0,8,2,8));open.getAccessibleContext().setAccessibleName(Say.t("Open {0}",name));
         JPanel line=DesktopUi.row(left,before==null?open:DesktopUi.footer(before,open));
         MouseAdapter click=new MouseAdapter(){@Override public void mouseClicked(MouseEvent e){if(SwingUtilities.isLeftMouseButton(e))go.run();}};
         clicks(line,click);line.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -261,7 +261,7 @@ final class DesktopPeople {
     private JComponent thing(NoteStore.Shared one,String under,String from) {
         JButton name=DesktopUi.quietButton(one.said(),()->app.share(new NoteStore.Branch(one.kind(),one.target,"",one.name,"",0,0,false),box,from));
         name.setForeground(DesktopUi.INK);name.setFont(DesktopUi.BODY);name.setBorder(BorderFactory.createEmptyBorder(2,0,2,6));name.setHorizontalAlignment(SwingConstants.LEFT);
-        name.setToolTipText(Say.t("Who has “{0}”",one.name));name.getAccessibleContext().setAccessibleName("Open the Share box of "+one.said());
+        name.setToolTipText(Say.t("Who has “{0}”",one.name));name.getAccessibleContext().setAccessibleName(Say.t("Open the Share box of {0}",one.said()));
         JPanel words=DesktopUi.column();DesktopUi.add(words,DesktopUi.actions(name));
         if(under!=null)DesktopUi.add(words,DesktopUi.quiet(under));
         return withMenu(words,"Who has it…",name::doClick);
@@ -336,7 +336,7 @@ final class DesktopPeople {
                     boolean in=theirs.contains(group.id);
                     JButton chip=DesktopUi.chip(group.name,in,()->put(one,group,!in));
                     chip.setToolTipText(in?Say.t("Take {0} out of {1}",one.name,group.name):Say.t("Put {0} in {1}",one.name,group.name));
-                    chip.getAccessibleContext().setAccessibleName(one.name+(in?" is in ":" is not in ")+group.name+". "+chip.getToolTipText());
+                    chip.getAccessibleContext().setAccessibleName((in?Say.t("{0} is in {1}",one.name,group.name):Say.t("{0} is not in {1}",one.name,group.name))+". "+chip.getToolTipText());
                     chips.add(chip);
                 }
                 DesktopUi.add(others,DesktopUi.wrapping(several?72:44,chips.toArray(new JComponent[0])));
@@ -368,14 +368,14 @@ final class DesktopPeople {
         else {
             JPanel rows=DesktopUi.column();
             for(String[] one:r.blocked) {
-                final String address=one[0],shown=one[1]==null||one[1].isEmpty()?"Somebody":one[1];
+                final String address=one[0],shown=one[1]==null||one[1].isEmpty()?Say.t("Somebody"):one[1];
                 if(rows.getComponentCount()>0)DesktopUi.gap(rows,4);
                 JButton delete=DesktopUi.button("Delete",()->{
                     if(!DesktopUi.confirm(box,FirstShare.deleteBlocked(shown),FirstShare.CAN_SHARE_AGAIN,"Delete",true))return;
                     app.disk.submit(()->{app.store.forgetBlocked(address);return null;},done->draw(),app::failed);
                 });
                 delete.setName("delete "+address);
-                delete.getAccessibleContext().setAccessibleName("Delete "+shown);
+                delete.getAccessibleContext().setAccessibleName(Say.t("Delete {0}",shown));
                 JPanel line=withMenu(DesktopUi.row(DesktopUi.person(shown,null),delete),null,null,delete);line.setName("blocked "+address);
                 DesktopUi.add(rows,line);
             }
@@ -419,7 +419,7 @@ final class DesktopPeople {
         if(!one.mine&&r.maybe.contains(one.address)) {
             under=Introducing.IS_IT_YOURS;
             mine=app.button(Introducing.THIS_IS_MINE,()->app.thisIsMine(one,this::draw));
-            mine.setName("thisIsMine "+one.address);mine.getAccessibleContext().setAccessibleName(Say.t(Introducing.THIS_IS_MINE)+": "+one.name);
+            mine.setName("thisIsMine "+one.address);mine.getAccessibleContext().setAccessibleName(Say.t("{0}: {1}",Say.t(Introducing.THIS_IS_MINE),one.name));
         }
         JPanel line=opens(app.inRound(DesktopUi.person(one.name,under),one.address),one.name,()->go(new Level(PERSON,one.address,one.name)),mine);
         // A right-click offers what their page's ⋮ does.
@@ -495,7 +495,7 @@ final class DesktopPeople {
         if(at.adding&&!mine) {
             JPanel list=DesktopUi.column();
             for(NoteStore.Contact one:out) {
-                JButton put=app.button("Add",()->put(one,group,true));put.getAccessibleContext().setAccessibleName("Add "+one.name+" to "+name);
+                JButton put=app.button("Add",()->put(one,group,true));put.getAccessibleContext().setAccessibleName(Say.t("Add {0} to {1}",one.name,name));
                 DesktopUi.add(list,withMenu(DesktopUi.row(app.inRound(DesktopUi.person(one.name,null),one.address),put),"Their page",()->go(new Level(PERSON,one.address,one.name)),put));
             }
             if(out.isEmpty())DesktopUi.add(list,DesktopUi.spread(in.isEmpty()?"Nobody to add yet. Share a note or a folder with somebody first, or scan their code.":"Everybody is in it already."));
@@ -511,7 +511,7 @@ final class DesktopPeople {
                     if(!DesktopUi.confirm(box,Say.t("Take {0} out of {1}?",one.name,name),loses.isEmpty()?Say.t("Nothing is shared with {0} yet, so they lose nothing. What was shared with them on their own stays.",name)
                         :Say.t("They lose what is shared with {0}: {1}. What was shared with them on their own stays.",name,String.join(", ",loses)),"Remove",true))return;
                     put(one,group,false);});
-                if(remove!=null)remove.getAccessibleContext().setAccessibleName("Remove "+one.name+" from "+name);
+                if(remove!=null)remove.getAccessibleContext().setAccessibleName(Say.t("Remove {0} from {1}",one.name,name));
                 DesktopUi.add(members,withMenu(opens(app.inRound(DesktopUi.person(one.name,null),one.address),one.name,()->go(new Level(PERSON,one.address,one.name)),remove),
                     "Their page",()->go(new Level(PERSON,one.address,one.name)),remove));
             }
@@ -616,7 +616,7 @@ final class DesktopPeople {
         // Their Parlons! address, shortened, or Not set; › opens the box that sets it, and with one set they are contacted from here (decision 101).
         if(!who.mine) {
             JButton parlons=app.button(Parlons.shortened(who.parlons)+"  ›",()->app.parlonsBox(who,this::draw,box,who.name));
-            parlons.getAccessibleContext().setAccessibleName("Parlons! address of "+who.name+": "+Parlons.shortened(who.parlons));
+            parlons.getAccessibleContext().setAccessibleName(Say.t("Parlons! address of {0}: {1}",who.name,Parlons.shortened(who.parlons)));
             JButton contact=who.parlons.isEmpty()?null:app.button(Parlons.CONTACT,()->app.copyParlons(who.name,who.parlons));
             DesktopUi.add(card,DesktopUi.row(DesktopUi.body("Parlons!"),DesktopUi.footer(contact,parlons)));
         }
@@ -636,14 +636,14 @@ final class DesktopPeople {
             // The whole address, wrapped and selectable, its code beside it, and one button to copy it.
             JPanel shown=DesktopUi.column();
             DesktopUi.Text text=DesktopUi.note(who.address,300,DesktopUi.INK,new Font("Consolas",Font.PLAIN,12));
-            try{JLabel code=new JLabel(new ImageIcon(DesktopQr.draw(who.address,220)));code.getAccessibleContext().setAccessibleName("The address of "+who.name+" as a QR code");
+            try{JLabel code=new JLabel(new ImageIcon(DesktopQr.draw(who.address,220)));code.getAccessibleContext().setAccessibleName(Say.t("The address of {0} as a QR code",who.name));
                 JPanel side=new JPanel(new BorderLayout(DesktopUi.M,0));side.setOpaque(false);side.add(DesktopUi.card(null,code),BorderLayout.WEST);side.add(text);DesktopUi.add(shown,side);}
             catch(Exception noCode){DesktopUi.add(shown,text);}
             DesktopUi.gap(shown,DesktopUi.M);DesktopUi.Text copied=DesktopUi.quiet(" ");
             DesktopUi.add(shown,DesktopUi.actions(DesktopUi.button("Copy the address",()->{Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(who.address),null);copied.setText(Say.t("Copied."));})));
             DesktopUi.gap(shown,4);DesktopUi.add(shown,copied);
             DesktopUi.tell(box,who.name,shown);});
-        address.getAccessibleContext().setAccessibleName("Show the address of "+who.name);
+        address.getAccessibleContext().setAccessibleName(Say.t("Show the address of {0}",who.name));
         DesktopUi.add(card,DesktopUi.row(DesktopUi.body("Address"),address));
         DesktopUi.add(body,DesktopUi.card(null,card));
         // The name they share, and the name we pick, and which one is shown (decision 124).
@@ -696,7 +696,7 @@ final class DesktopPeople {
         JCheckBox isMine=DesktopUi.toggle("My device",who.mine);isMine.addActionListener(e->mine(who,isMine.isSelected()));
         // A device of mine: Forget, off the list only. A person: Remove this person, off what was shared too (decision 179).
         JButton forget=who.mine?app.button("Forget…",()->forget(who,true)):DesktopUi.danger(Say.t("Remove this person…"),()->removePerson(who,true));
-        forget.getAccessibleContext().setAccessibleName((who.mine?"Forget ":"Remove ")+who.name);
+        forget.getAccessibleContext().setAccessibleName(who.mine?Say.t("Forget {0}",who.name):Say.t("Remove {0}",who.name));
         JPanel last=DesktopUi.column();DesktopUi.add(last,DesktopUi.switchRow("My device",isMine));
         DesktopUi.add(last,DesktopUi.row(DesktopUi.quiet(who.mine?"Off the list you pick from. Nothing is unshared.":"Off everything you shared with them, and out of your people."),forget));
         DesktopUi.add(body,DesktopUi.card(null,last));
@@ -719,10 +719,10 @@ final class DesktopPeople {
         JPanel rows=DesktopUi.column();
         JButton theirs=app.button((shared.isEmpty()?"Not set":shared)+(editShared==null?"":"  ›"),editShared==null?()->{}:editShared);
         if(editShared==null)theirs.setEnabled(false);
-        theirs.getAccessibleContext().setAccessibleName("The name they share: "+(shared.isEmpty()?"Not set":shared));
+        theirs.getAccessibleContext().setAccessibleName(Say.t("The name they share: {0}",shared.isEmpty()?Say.t("Not set"):shared));
         DesktopUi.add(rows,DesktopUi.row(DesktopUi.body("They share"),theirs));
         JButton ours=app.button((picked.isEmpty()?"Not set":picked)+"  ›",()->editPicked(picked,onlyHere,save));
-        ours.getAccessibleContext().setAccessibleName("The name we pick: "+(picked.isEmpty()?"Not set":picked));
+        ours.getAccessibleContext().setAccessibleName(Say.t("The name we pick: {0}",picked.isEmpty()?Say.t("Not set"):picked));
         DesktopUi.add(rows,DesktopUi.row(DesktopUi.body("We call them"),ours));
         String showing=showOurs&&!picked.isEmpty()?Called.SHOW_OURS:Called.SHOW_THEIRS;
         JButton show=app.button(showing+"  ▾",null);
@@ -732,7 +732,7 @@ final class DesktopPeople {
             item(menu,Called.SHOW_OURS,()->{if(picked.isEmpty())app.status.setText(Say.t("Type the name we pick first."));else save.at(picked,true,onlyHere);});
             menu.show(show,0,show.getHeight());
         });
-        show.getAccessibleContext().setAccessibleName("Show "+showing);
+        show.getAccessibleContext().setAccessibleName(Say.t("Show: {0}",Say.t(showing)));
         DesktopUi.add(rows,DesktopUi.row(DesktopUi.body("Show"),show));
         String where=onlyHere?Called.ONLY_HERE:Called.ALL_MINE;
         JButton scope=app.button(where+"  ▾",null);
@@ -742,7 +742,7 @@ final class DesktopPeople {
             item(menu,Called.ONLY_HERE,()->save.at(picked,showOurs,true));
             menu.show(scope,0,scope.getHeight());
         });
-        scope.getAccessibleContext().setAccessibleName("On "+where);
+        scope.getAccessibleContext().setAccessibleName(Say.t("On: {0}",Say.t(where)));
         DesktopUi.add(rows,DesktopUi.row(DesktopUi.body("On"),scope));
         DesktopUi.add(body,DesktopUi.card(null,rows));
     }
@@ -805,7 +805,7 @@ final class DesktopPeople {
         List<NoteStore.Contact> in=r.in.getOrDefault(id,List.of());Groups.Given given=r.given.get(id);boolean open=!foldedHere.contains(id);
         JButton fold=DesktopUi.quietButton((open?"▾  ":"▸  ")+Groups.counted(name,in.size(),devices),()->{if(!foldedHere.remove(id))foldedHere.add(id);draw();});
         fold.setForeground(DesktopUi.INK);fold.setFont(DesktopUi.BODY);fold.setMargin(new Insets(2,0,2,6));
-        fold.getAccessibleContext().setAccessibleName((open?"Hide who is in ":"Show who is in ")+name);
+        fold.getAccessibleContext().setAccessibleName(open?Say.t("Hide who is in {0}",name):Say.t("Show who is in {0}",name));
         java.util.function.Consumer<Sharing.Level> choose=to->app.groupWork(Say.t(to==Sharing.Level.GONE?"Removing {0}…":"Sharing with {0}…",name),
             ()->app.store.shareWithGroup(scope(),target.id,id,to),to==Sharing.Level.GONE?Say.t("Removed {0}",name):Say.t("Shared with {0}: {1}",name,Say.t(to.words())),this::draw);
         JComponent right=given!=null?(r.give.isEmpty()?Desktop.roleShown(given.level.words(),given.level.does()):app.roleButton(given.level,r.give,choose,name))
@@ -823,10 +823,10 @@ final class DesktopPeople {
     /** Add ▾, beside somebody or a group not on the thing yet: it drops to the rights this PC may give, and picking one shares at once. */
     private JButton adds(String name,List<Sharing.Level> give,java.util.function.Consumer<Sharing.Level> choose) {
         JButton add=new JButton(Say.t(Groups.ADD)+"  ▾");add.setFocusPainted(false);
-        add.getAccessibleContext().setAccessibleName("Share with "+name);
+        add.getAccessibleContext().setAccessibleName(Say.t("Share with {0}",name));
         add.addActionListener(e->{
             JPopupMenu menu=new JPopupMenu();
-            for(Sharing.Level level:give){JMenuItem one=DesktopMenus.plain(DesktopUi.roleLine(level.words(),level.does()));one.getAccessibleContext().setAccessibleName(level.words()+". "+level.does());
+            for(Sharing.Level level:give){JMenuItem one=DesktopMenus.plain(DesktopUi.roleLine(level.words(),level.does()));one.getAccessibleContext().setAccessibleName(Say.t(level.words())+". "+Say.t(level.does()));
                 one.addActionListener(a->choose.accept(level));menu.add(one);}
             menu.show(add,0,add.getHeight());});
         return add;
@@ -858,7 +858,7 @@ final class DesktopPeople {
         JButton set=new JButton(Say.t(said)+"  ▾");set.setFocusPainted(false);set.setName("standing "+who.name);
         if(stands.level!=null)set.setToolTipText(above?Say.t(Sharing.CHANGED_HERE,Say.t(stands.level.does())):Say.t(stands.level.does()));
         else if(here)set.setToolTipText(Say.t(Sharing.REMOVED_HERE_DOES));
-        set.getAccessibleContext().setAccessibleName(stands.has()?"What "+who.name+" may do: "+said:stands.how==NoteStore.Stands.REMOVED||here?who.name+" was removed":"Share with "+who.name);
+        set.getAccessibleContext().setAccessibleName(stands.has()?Say.t("What {0} may do: {1}",who.name,Say.t(said)):stands.how==NoteStore.Stands.REMOVED||here?Say.t("{0} was removed",who.name):Say.t("Share with {0}",who.name));
         set.addActionListener(e->{
             JPopupMenu menu=new JPopupMenu();
             List<Sharing.Level> shown=new ArrayList<>(r.give);
@@ -867,13 +867,13 @@ final class DesktopPeople {
             for(Sharing.Level level:shown) {
                 boolean now=ticks&&level==stands.level;
                 JRadioButtonMenuItem one=new JRadioButtonMenuItem(DesktopUi.roleLine(level.words(),level.does()),now);
-                one.setEnabled(r.give.contains(level)||now);one.getAccessibleContext().setAccessibleName(level.words()+". "+level.does());
+                one.setEnabled(r.give.contains(level)||now);one.getAccessibleContext().setAccessibleName(Say.t(level.words())+". "+Say.t(level.does()));
                 one.addActionListener(a->{if(!now)own(who,stands,level);});menu.add(one);
             }
             if(canFollow) {
                 menu.addSeparator();boolean now=stands.how==NoteStore.Stands.GROUP;
                 JRadioButtonMenuItem as=new JRadioButtonMenuItem(DesktopUi.roleLine(Groups.AS_GROUP,Groups.AS_GROUP_DOES),now);
-                as.getAccessibleContext().setAccessibleName(Groups.AS_GROUP+". "+Groups.AS_GROUP_DOES);
+                as.getAccessibleContext().setAccessibleName(Say.t(Groups.AS_GROUP)+". "+Say.t(Groups.AS_GROUP_DOES));
                 as.addActionListener(a->{if(!now)app.groupWork(Say.t("Giving {0} the group's rights…",who.name),()->app.store.asTheGroup(scope(),target.id,who.address),Say.t("{0} has the group's rights",who.name),this::draw);});
                 menu.add(as);
             }

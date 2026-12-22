@@ -53,7 +53,7 @@ final class DesktopAlbum {
     /** A kept file's own bytes, through the lock where there is one. */
     static byte[] bytes(Desktop pad,NoteStore.Held file) throws IOException {
         if(file.bytes>MOST)return null;
-        ByteArrayOutputStream out=new ByteArrayOutputStream();DesktopFiles.copyOut(pad.context,pad.store.fileFor(file.id).toPath(),out);return out.toByteArray();
+        ByteArrayOutputStream out=new ByteArrayOutputStream();DesktopFiles.copyOut(pad.context,pad.store,file.id,out);return out.toByteArray();
     }
 
     /** A picture read with every n-th pixel, in memory and never through ImageIO's cache files; null where it cannot be read. */

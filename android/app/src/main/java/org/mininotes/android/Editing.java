@@ -44,7 +44,7 @@ final class Editing {
     /** The working copy written from the kept file as it is now, and what it says remembered, so a change shows. */
     static void start(Context c,NoteStore store,NoteStore.Held held) throws IOException {
         File copy=copyOf(c,held.id);
-        try(OutputStream out=new FileOutputStream(copy)){PhoneLock.copyOut(store.fileFor(held.id),out);}
+        try(OutputStream out=new FileOutputStream(copy)){PhoneLock.copyOut(store,held.id,out);}
         sums(c).edit().putString(held.id,hash(copy)).apply();
     }
 

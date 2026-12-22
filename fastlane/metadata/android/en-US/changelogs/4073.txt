@@ -1,0 +1,6 @@
+The first version on F-Droid.
+
+• Sync a folder: from + on the phone or the PC, a folder of the device is kept in step with Mininotes and shared with your other devices and people. Its files stay where they are; on Windows the folder shows the Mininotes mark.
+• Copy to, beside Move to.
+• Every word on screen and every screen-reader label is now in the chosen language.
+• Updates come from F-Droid: this build has no installer of its own.

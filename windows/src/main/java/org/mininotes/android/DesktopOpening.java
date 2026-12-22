@@ -64,7 +64,7 @@ final class DesktopOpening {
             if(file.fresh)d.store.opened(file.id);
             Path room=Files.createTempDirectory("mininotes-look-");room.toFile().deleteOnExit();
             Path copy=room.resolve(DesktopFiles.onDisk(file.name));
-            try(OutputStream out=Files.newOutputStream(copy)){DesktopFiles.copyOut(d.context,d.store.fileFor(file.id).toPath(),out);}
+            try(OutputStream out=Files.newOutputStream(copy)){DesktopFiles.copyOut(d.context,d.store,file.id,out);}
             copy.toFile().setReadOnly();copy.toFile().deleteOnExit();
             return copy;
         },copy->{
@@ -86,7 +86,7 @@ final class DesktopOpening {
             Path room=Path.of(System.getenv().getOrDefault("LOCALAPPDATA",System.getProperty("java.io.tmpdir")),"Mininotes-editing",file.id);
             Files.createDirectories(room);
             Path copy=room.resolve(DesktopFiles.onDisk(file.name));
-            try(OutputStream out=Files.newOutputStream(copy)){DesktopFiles.copyOut(d.context,d.store.fileFor(file.id).toPath(),out);}
+            try(OutputStream out=Files.newOutputStream(copy)){DesktopFiles.copyOut(d.context,d.store,file.id,out);}
             synchronized(copies){copies.put(file.id,copy);sums.put(file.id,DesktopOnDisk.hashOf(copy));}
             return copy;
         },path->{

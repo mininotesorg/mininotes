@@ -108,7 +108,7 @@ final class DesktopAttach {
 
     /** A file kept in the notebook as a plain one under its own name, in this PC's temporary folder, gone when Mininotes closes. */
     static Path plain(Desktop d,NoteStore.Held held) throws Exception {
-        ByteArrayOutputStream bytes=new ByteArrayOutputStream();DesktopFiles.copyOut(d.context,d.store.fileFor(held.id).toPath(),bytes);
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();DesktopFiles.copyOut(d.context,d.store,held.id,bytes);
         Path dir=Files.createTempDirectory("mininotes-attach");Path plain=dir.resolve(DesktopFiles.onDisk(held.name));
         Files.write(plain,bytes.toByteArray());plain.toFile().deleteOnExit();dir.toFile().deleteOnExit();
         return plain;

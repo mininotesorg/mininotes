@@ -60,6 +60,8 @@ final class Symbols {
         put("move to bin","trash");
         put("move to the bin","trash");
         put("move to","folder-input");
+        // Copy to… beside it (decision 379): a copy put somewhere, not the clipboard's Copy.
+        put("copy to","copy-plus");
         put("attach","paperclip");
         put("add a file","paperclip");
         put("attachments","files");
@@ -228,6 +230,9 @@ final class Symbols {
         put("remove from mininotes","file-minus");
         put("which version to keep","files");
         put("show in explorer","folder-open");
+        // The phone's own (decision 379): its Files app, and a folder kept on it.
+        put("show in files","folder-open");
+        put("keep as a folder on this phone","folder-down");
         // New's right click (decision 298): where a new thing lives, and no longer new.
         put("show where it is","map-pin");
         put("mark as seen","check");

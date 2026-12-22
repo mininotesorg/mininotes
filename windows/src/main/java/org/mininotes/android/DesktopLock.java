@@ -350,7 +350,7 @@ final class DesktopLock {
         StringBuilder laid=new StringBuilder();
         for(int i=0;i<words.size();i++){String one=String.format("%2d. %-10s",i+1,words.get(i));laid.append(one);laid.append(i%3==2?"\n":"   ");}
         DesktopUi.Text block=new DesktopUi.Text(laid.toString().stripTrailing(),new Font("Consolas",Font.BOLD,16),DesktopUi.INK,0);
-        block.setName("recoveryWordsShown");block.getAccessibleContext().setAccessibleName("Your 12 recovery words");
+        block.setName("recoveryWordsShown");block.getAccessibleContext().setAccessibleName(Say.t("Your 12 recovery words"));
         DesktopUi.Text copied=DesktopUi.quiet(" ");
         JButton copy=DesktopUi.button("Copy the words",()->{
             String plain=String.join(" ",words);

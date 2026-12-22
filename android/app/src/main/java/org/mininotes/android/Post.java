@@ -1575,6 +1575,9 @@ final class Post {
             // StampCard.
             tellStamps(where,store,keys);
             sendStamps(where,store,keys);
+            // That it reads a mirrors card, to the owner's own devices; and the card, where it changed (decisions 379, 380).
+            tellMirrors(where,store,keys);
+            sendMirrors(where,store,keys);
             // That it links devices of mine introduced to it, to the owner's own devices; and what waits to be introduced
             // (decision 268). See Introducing.
             tellLinksMine(where,store,keys);
@@ -4483,6 +4486,117 @@ final class Post {
         } catch(Exception notNow){/* tried again a minute on */}
     }
 
+    // ---- folders kept outside on several of the owner's devices: see MirrorCard (decisions 379, 380) ----------------------
+
+    private static final java.util.Map<String,long[]> TOLD_MIRRORS=new java.util.concurrent.ConcurrentHashMap<>();
+    /** The last mirrors card each device was sent this run, by fingerprint, as a hash: sent again only when it changes. */
+    private static final java.util.Map<String,String> MIRROR_CARDS=new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** A device whose build has said it reads a mirrors card ({@link Receipt#MIRRORS}), kept. Whether it is the first time. */
+    private static boolean mirrorsHeard(Context where,String fingerprint) {
+        if(where==null||fingerprint==null||fingerprint.isEmpty())return false;
+        android.content.SharedPreferences kept=where.getSharedPreferences("post",Context.MODE_PRIVATE);
+        java.util.Set<String> all=new java.util.HashSet<>(kept.getStringSet("mirrors",new java.util.HashSet<String>()));
+        if(!all.add(fingerprint))return false;
+        kept.edit().putStringSet("mirrors",all).apply();
+        return true;
+    }
+
+    /** Whether a device's build has said it reads a mirrors card: none is ever sealed for one that has not. */
+    static boolean readsMirrors(Context where,NoteStore.Contact them) {
+        if(where==null||them==null)return false;
+        String who=fingerprint(them);
+        return !who.isEmpty()&&where.getSharedPreferences("post",Context.MODE_PRIVATE).getStringSet("mirrors",new java.util.HashSet<String>()).contains(who);
+    }
+
+    /** Who a mirrors card goes to: the owner's own devices, paired, that read one and count this one as their owner's too. */
+    static List<NoteStore.Contact> mirrorsGoTo(Context where,NoteStore store) {
+        List<NoteStore.Contact> own=new ArrayList<>();
+        for(NoteStore.Contact them:store.addresses())
+            if(them.paired()&&them.agreement.length>0&&sendsTo(store,them)&&MirrorCard.goesTo(them.mine,readsMirrors(where,them),mineThere(where,fingerprint(them))))own.add(them);
+        return own;
+    }
+
+    /** "This build reads a mirrors card", said to each of the owner's own devices, as {@link #tellStamps} says its own. */
+    private static void tellMirrors(Context where,NoteStore store,Keys keys) {
+        long now=System.currentTimeMillis();
+        for(NoteStore.Contact them:store.addresses()) {
+            String who=fingerprint(them);
+            if(who.isEmpty()||!them.mine||!them.paired()||!sendsTo(store,them))continue;
+            long[] told=told(where,TOLD_MIRRORS,"mirrors",who);
+            if(told!=null&&(told[1]==1&&readsMirrors(where,them)||now>=told[0]&&now-told[0]<(told[1]==1?tellAgain("mirrors",who):60_000L)))continue;
+            if(resting(who))continue;
+            if(told!=null&&told[1]==1)retold("mirrors",who);
+            tellMirrors(where,store,keys,them);
+        }
+    }
+
+    private static void tellMirrors(Context where,NoteStore store,Keys keys,NoteStore.Contact them) {
+        String who=fingerprint(them);
+        if(who.isEmpty()||!Node.running())return;
+        long[] told={System.currentTimeMillis(),0};
+        TOLD_MIRRORS.put(who,told);
+        try {
+            MaximaNode node=Node.node(where);
+            if(node==null)return;
+            byte[] sealed=Envelope.seal(new byte[16],0,System.currentTimeMillis(),Receipt.wrap(Receipt.MIRRORS),keys.signing(),Keys.publicKey(them.agreement));
+            if(handSaying(where,store,keys,node,them,sealed)){told[1]=1;said(where,"mirrors",who,"1");}
+            android.util.Log.i("Mininotes/Post","said this build reads a mirrors card"+(told[1]==1?"":": not taken"));
+        } catch(Exception notNow){/* tried again a minute on */}
+    }
+
+    /**
+     * The mirrors card, sent to every device of the owner's that reads one, where it changed since it last went: a folder kept
+     * outside here or let go, or something put in the bin or put back in one. Blocking.
+     */
+    static void sendMirrors(Context where,NoteStore store,Keys keys) {
+        List<NoteStore.Contact> own=mirrorsGoTo(where,store);
+        if(own.isEmpty()||!Node.running())return;
+        try {
+            MirrorCard.Card card=store.mirrorCard();
+            // Nothing kept outside here, and nothing ever put in the bin in such a folder: nothing to say.
+            if(card.kept().isEmpty()&&card.bins().isEmpty()&&!store.keptOutsideOnce())return;
+            byte[] plain=MirrorCard.wrap(card);String hash=sha256(plain);
+            int went=0,missed=0;MaximaNode node=null;
+            for(NoteStore.Contact them:own) {
+                String who=fingerprint(them);
+                if(hash.equals(MIRROR_CARDS.get(who))||resting(who))continue;
+                if(node==null&&(node=Node.node(where))==null)return;
+                long newest=0;for(MirrorCard.Bin b:card.bins())newest=Math.max(newest,b.at());
+                byte[] sealed=Envelope.seal(new byte[16],newest,System.currentTimeMillis(),plain,keys.signing(),Keys.publicKey(them.agreement));
+                boolean handed;
+                try{handed=handSaying(where,store,keys,node,them,sealed);}catch(Exception noWay){missed++;continue;}
+                if(handed){MIRROR_CARDS.put(who,hash);went++;}else missed++;
+            }
+            if(went+missed>0)android.util.Log.i("Mininotes/Post","mirrors card: "+card.kept().size()+" folder(s), "+card.bins().size()+" bin row(s), sent to "+went
+                +" device(s)"+(missed>0?", "+missed+" out of reach":""));
+        } catch(Exception notNow) {
+            android.util.Log.i("Mininotes/Post","could not send a mirrors card: "+Unsent.reason(notNow));
+        }
+    }
+
+    /** Something kept outside here changed, or was put in the bin or back in such a folder: the card goes now, off the caller's thread. */
+    static void mirrorsChanged(Context where,NoteStore store,Keys keys) {
+        if(where==null||store==null||keys==null)return;
+        ANSWERS.execute(()->{if(Node.running())sendMirrors(where,store,keys);});
+    }
+
+    /**
+     * A mirrors card from another device of the owner's, taken in (see NoteStore#mirrorCardArrived): where it keeps folders
+     * outside, and what it put in the bin or put back in them, a newer word winning. From a device not marked as yours, nothing.
+     */
+    private static Landed mirrorsArrived(Context where,NoteStore store,Keys keys,NoteStore.Contact from,Envelope.Opened opened) {
+        if(from==null||!from.mine||!from.paired()){android.util.Log.i("Mininotes/Post","a mirrors card from a device that is not the owner's: nothing changes");return new Landed(null,null);}
+        MirrorCard.Card card=MirrorCard.open(opened.text);
+        if(card==null){android.util.Log.i("Mininotes/Post","a mirrors card that could not be read");return new Landed(null,null);}
+        mirrorsHeard(where,fingerprint(from));
+        int changed=store.mirrorCardArrived(from.address,card);
+        android.util.Log.i("Mininotes/Post","mirrors card from one of mine: "+card.kept().size()+" folder(s), "+card.bins().size()+" bin row(s), "+changed+" taken");
+        // What was put in the bin or back here goes on to the owner's other devices, and the screens and the folders follow.
+        if(changed>0)mirrorsChanged(where,store,keys);
+        return new Landed(null,null,"",true);
+    }
+
     // ---- a change inside a line, to everybody paired (decision 356) ------------------------------------------------------------
 
     private static final java.util.Map<String,long[]> TOLD_CHANGES_INSIDE=new java.util.concurrent.ConcurrentHashMap<>();
@@ -5715,6 +5829,19 @@ final class Post {
                 android.util.Log.i("Mininotes/Post","heard their build reads only what changed"+(first?"":", as it said before")+(back?"; said it back":""));
                 return new Landed(null,null);
             }
+            if(about==Receipt.MIRRORS) {
+                // A build that reads a mirrors card, and says so: heard as stamps are, said back to one of the owner's devices,
+                // and the card goes again.
+                String who=fingerprint(from);
+                boolean first=mirrorsHeard(where,who);
+                long[] told=TOLD_MIRRORS.get(who);
+                boolean back=from.mine&&Drop.sayBack(told==null?0:told[0],System.currentTimeMillis());
+                final NoteStore.Contact them=from;
+                if(back)ANSWERS.execute(()->tellMirrors(where,store,keys,them));
+                if(first||back){MIRROR_CARDS.remove(who);ANSWERS.execute(()->sendMirrors(where,store,keys));}
+                android.util.Log.i("Mininotes/Post","heard their build reads a mirrors card"+(first?"":", as it said before")+(back?"; said it back":""));
+                return new Landed(null,null);
+            }
             if(about==Receipt.CHANGES_INSIDE) {
                 // A build that reads a change inside a line, and says so (decision 356): said back. Nothing waits for it: its next
                 // change goes with the pieces of long lines where that is smaller.
@@ -5935,6 +6062,9 @@ final class Post {
             // The stamps on Minima from another device of the owner's (decision 252): see StampCard. Read before a note is too,
             // never carried.
             if(StampCard.isCard(opened.text))return brought?new Landed(null,null):stampsArrived(where,store,keys,from,opened);
+            // Where another device of the owner's keeps folders outside, and what it put in the bin in them (decision 380): see
+            // MirrorCard. Read before a note is too, never carried.
+            if(MirrorCard.isCard(opened.text))return brought?new Landed(null,null):mirrorsArrived(where,store,keys,from,opened);
             // A person's Parlons! address from another device of the owner's: see Parlons. Read before a note is too, never carried.
             if(Parlons.isCard(opened.text))return brought?new Landed(null,null):parlonsArrived(where,store,from,opened);
             // A person's own picture, from them (decision 158): see Face. Read before a note is too, never carried.

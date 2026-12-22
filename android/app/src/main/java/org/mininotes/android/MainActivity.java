@@ -125,6 +125,8 @@ public final class MainActivity extends Activity {
     NoteStore store;
     /** Private notes and folders, and the rhythm that keeps their file the same for everybody (decision 111). */
     PrivateScreen privately;
+    /** What is kept on this phone too, in a folder picked (decisions 379, 380): null while the notebook is locked. */
+    PhoneMirror mirror;
     Background background;
     /** Where People and devices is read (decision 297): nothing else waits on it, nor it on anything. */
     Background reading;
@@ -312,6 +314,8 @@ public final class MainActivity extends Activity {
     final List<Step> trail=new ArrayList<>();
     /** The line being carried to somewhere else, or null when simply looking. */
     NoteStore.Branch carrying;
+    /** Whether what is carried is to be copied where it is put down (Copy to…), not moved. */
+    boolean copying;
     /** The line being dragged into a new place among the lines beside it, and the gap it left behind. */
     /** The menu on screen, if one is, so a ladder inside it can repaint it while it stays open. */
     Sheet showing;
@@ -433,7 +437,7 @@ public final class MainActivity extends Activity {
     }
 
     TextView tap(String face,String name,int size,int colour,View.OnClickListener action) {
-        TextView t=label(face,size,colour);t.setContentDescription(name);t.setGravity(Gravity.CENTER);
+        TextView t=label(face,size,colour);t.setContentDescription(Say.t(name));t.setGravity(Gravity.CENTER);
         t.setMinWidth(dp(48));t.setMinimumHeight(dp(48));t.setPadding(dp(8),0,dp(8),0);
         t.setBackgroundResource(borderlessFeedback());t.setOnClickListener(action);return t;
     }
@@ -502,7 +506,7 @@ public final class MainActivity extends Activity {
             entry.setBackgroundResource(touchFeedback());
             entry.setOnClickListener(v->go.run());
         }
-        entry.setContentDescription(right==null||right.isEmpty()?left:left+", "+right);
+        entry.setContentDescription(Say.t(right==null||right.isEmpty()?"{0}":"{0}, {1}",Say.t(left),Say.t(right)));
         return entry;
     }
 
@@ -523,7 +527,7 @@ public final class MainActivity extends Activity {
         entry.addView(flick);
         entry.setBackgroundResource(touchFeedback());
         entry.setOnClickListener(v->flick.toggle());
-        entry.setContentDescription(said);
+        entry.setContentDescription(Say.t(said));
         return entry;
     }
 
@@ -730,11 +734,11 @@ public final class MainActivity extends Activity {
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
         field.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));row.addView(field);
         final TextView show=label("Show",QUIET,ACCENT);show.setPadding(dp(14),dp(18),dp(4),dp(10));
-        show.setContentDescription("Show the password");
+        show.setContentDescription(Say.t("Show the password"));
         show.setOnClickListener(v->{
             boolean now=field.getInputType()==hidden;int at=field.getSelectionEnd();
             field.setInputType(now?shown:hidden);field.setTypeface(android.graphics.Typeface.DEFAULT);field.setSelection(Math.max(0,at));
-            show.setText(Say.t(now?"Hide":"Show"));show.setContentDescription(now?"Hide the password":"Show the password");
+            show.setText(Say.t(now?"Hide":"Show"));show.setContentDescription(Say.t(now?"Hide the password":"Show the password"));
         });
         row.addView(show);into.addView(row);
         return field;
@@ -761,8 +765,8 @@ public final class MainActivity extends Activity {
             new Thread(()->{
                 String failed=null;byte[] key=null;
                 try{byte[] kept=PhoneLock.kept(this);key=Vault.recover(kept,typed);if(chosen!=null)PhoneLock.write(PhoneLock.file(this,PhoneLock.KEPT),Vault.newPassword(kept,key,chosen));}
-                catch(Vault.Refused no){failed=no.getMessage();}
-                catch(Exception e){failed="The new password could not be saved. The words still open it.";}
+                catch(Vault.Refused no){failed=Say.t(no.getMessage());}
+                catch(Exception e){failed=Say.t("The new password could not be saved. The words still open it.");}
                 final String problemNow=failed;final byte[] opened=key;
                 runOnUiThread(()->{
                     if(problemNow!=null){said.setTextColor(WARN);said.setText(problemNow);return;}
@@ -784,7 +788,7 @@ public final class MainActivity extends Activity {
 
     /** @param refused told why, or "" when the person only put the prompt aside - which needs no words */
     private void askPhone(String title,String what,javax.crypto.Cipher cipher,Consumer<javax.crypto.Cipher> allowed,Consumer<String> refused) {
-        if(android.os.Build.VERSION.SDK_INT<30){refused.accept("This phone's Android is too old for this.");return;}
+        if(android.os.Build.VERSION.SDK_INT<30){refused.accept(Say.t("This phone's Android is too old for this."));return;}
         android.hardware.biometrics.BiometricPrompt.Builder asking=new android.hardware.biometrics.BiometricPrompt.Builder(this)
             .setTitle(title).setSubtitle("Mininotes");
         if(what!=null)asking.setDescription(what);
@@ -821,8 +825,8 @@ public final class MainActivity extends Activity {
     }
     private static String passwordProblem(EditText first,EditText again) {
         String a=first.getText().toString(),b=again.getText().toString();
-        if(a.length()<8)return "Use at least 8 characters.";
-        if(!a.equals(b))return "The two passwords are not the same.";
+        if(a.length()<8)return Say.t("Use at least 8 characters.");
+        if(!a.equals(b))return Say.t("The two passwords are not the same.");
         return null;
     }
 
@@ -1034,7 +1038,7 @@ public final class MainActivity extends Activity {
             line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(dp(4),dp(6),dp(4),dp(6));
             Mark drawn=new Mark(one,inkOf(one));drawn.sized(side);
             ImageView ring=new ImageView(this);ring.setImageDrawable(drawn);
-            ring.setContentDescription(one.said("this phone"));
+            ring.setContentDescription(Say.t(one.said("this phone")));
             line.addView(ring,new LinearLayout.LayoutParams(side,side));
             TextView means=label(one.meaning(),READING,INK);means.setPaddingRelative(dp(14),0,0,0);
             line.addView(means,new LinearLayout.LayoutParams(0,-2,1));
@@ -1147,7 +1151,7 @@ public final class MainActivity extends Activity {
                 info.setClassName(android.widget.RadioButton.class.getName());info.setCheckable(true);info.setChecked(mark.isChecked());
             }
         });
-        entry.setContentDescription(said);
+        entry.setContentDescription(Say.t(said));
         marks[at]=mark;
         return entry;
     }
@@ -1221,7 +1225,7 @@ public final class MainActivity extends Activity {
         LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);
         typed.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));line.addView(typed);
         final TextView add=label("Add",QUIET,ACCENT);add.setPadding(dp(14),dp(18),dp(4),dp(10));
-        add.setContentDescription("Add this relay");add.setOnClickListener(v->adding.run());
+        add.setContentDescription(Say.t("Add this relay"));add.setOnClickListener(v->adding.run());
         line.addView(add);
         body.addView(line);body.addView(said);
         // How to have one of your own (the owner's OK, 2026-11-07, of "Your own relay… in Settings, Relays").
@@ -1405,7 +1409,7 @@ public final class MainActivity extends Activity {
         },e->{
             // The phone's unlock was sealed for a lock that did not go on: it goes too.
             if(!PhoneLock.locked(this))PhoneLock.forgetBio(this);
-            busyDone(job,null);alert("The notebook could not be locked: "+(e.getMessage()==null?"something went wrong":e.getMessage())+". Your notes are as they were.");
+            busyDone(job,null);alert(e.getMessage()==null?Say.t("The notebook could not be locked. Your notes are as they were."):Say.t("The notebook could not be locked: {0}. Your notes are as they were.",Say.t(e.getMessage())));
         });
     }
 
@@ -1422,7 +1426,7 @@ public final class MainActivity extends Activity {
         StringBuilder laid=new StringBuilder();
         for(int i=0;i<words.size();i++){laid.append(String.format(java.util.Locale.ROOT,"%2d. %-9s",i+1,words.get(i)));laid.append(i%2==1?"\n":"  ");}
         TextView block=label(laid.toString().trim(),READING,INK);block.setTypeface(android.graphics.Typeface.MONOSPACE,android.graphics.Typeface.BOLD);
-        block.setTextIsSelectable(true);block.setContentDescription("Your 12 recovery words");
+        block.setTextIsSelectable(true);block.setContentDescription(Say.t("Your 12 recovery words"));
         GradientDrawable card=new GradientDrawable();card.setColor(CARD);card.setCornerRadius(dp(12));card.setStroke(Math.max(1,dp(1)),LINE);
         block.setBackground(card);block.setPadding(dp(16),dp(14),dp(16),dp(14));
         LinearLayout.LayoutParams place=new LinearLayout.LayoutParams(-1,-2);place.setMargins(0,dp(14),0,dp(8));body.addView(block,place);
@@ -1512,7 +1516,7 @@ public final class MainActivity extends Activity {
         try {
             ImageView code=new ImageView(this);
             android.graphics.drawable.BitmapDrawable drawn=new android.graphics.drawable.BitmapDrawable(getResources(),Qr.of(DOWNLOAD,1));
-            drawn.setFilterBitmap(false);code.setImageDrawable(drawn);code.setContentDescription("The download link as a code");
+            drawn.setFilterBitmap(false);code.setImageDrawable(drawn);code.setContentDescription(Say.t("The download link as a code"));
             code.setAdjustViewBounds(true);code.setPadding(0,dp(16),0,dp(8));
             body.addView(code,new LinearLayout.LayoutParams(-1,dp(240)));
         } catch(Exception noCode){/* the link below is enough */}
@@ -1520,8 +1524,8 @@ public final class MainActivity extends Activity {
         final AlertDialog[] box={null};
         body.addView(primary("Send the link",()->{
             Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_SUBJECT,"Mininotes").putExtra(Intent.EXTRA_TEXT,INVITE+DOWNLOAD);
-            started(Intent.createChooser(send,"Share Mininotes"));
+                .putExtra(Intent.EXTRA_SUBJECT,"Mininotes").putExtra(Intent.EXTRA_TEXT,Say.t(INVITE)+DOWNLOAD);
+            started(Intent.createChooser(send,Say.t("Share Mininotes")));
         }));
         box[0]=new Box().setTitle("Share Mininotes").setView(scrolling(body)).create();box[0].show();
     }
@@ -1540,7 +1544,7 @@ public final class MainActivity extends Activity {
         try{cipher=PhoneLock.bioCipher(this,false);}
         catch(Exception e) {
             // Gone for good: asked the next way instead. Failed only this once: said, and nothing done.
-            if(PhoneLock.lost(e)){PhoneLock.forgetBio(this);confirmKey(title,lead,what,yes,then);}else alert("The phone's unlock could not be used: "+e.getMessage());
+            if(PhoneLock.lost(e)){PhoneLock.forgetBio(this);confirmKey(title,lead,what,yes,then);}else alert(Say.t("The phone's unlock could not be used: {0}",Say.t(String.valueOf(e.getMessage()))));
             return;
         }
         askPhone(title,lead,cipher,allowed->{
@@ -1576,7 +1580,7 @@ public final class MainActivity extends Activity {
     private void wordsAgain() {
         confirmKey("Show recovery words",null,"to see your recovery words","Show the words",key->{
             try{showWords(Vault.words(PhoneLock.kept(this),key),false,PhoneLock.hasPassword(this),()->{});}
-            catch(Exception e){alert("The words could not be read: "+e.getMessage());}
+            catch(Exception e){alert(Say.t("The words could not be read: {0}",Say.t(String.valueOf(e.getMessage()))));}
         });
     }
 
@@ -1643,7 +1647,7 @@ public final class MainActivity extends Activity {
             final int job=busy("Turning off the lock…");
             background.submit(()->{PhoneLock.decrypt(this,key);return null;},done->{
                 Listening.rehear(this);busyDone(job,"Lock turned off");recreate();
-            },e->{busyDone(job,null);alert("The lock could not be turned off: "+(e.getMessage()==null?"something went wrong":e.getMessage())+". Your notes are as they were.");});
+            },e->{busyDone(job,null);alert(e.getMessage()==null?Say.t("The lock could not be turned off. Your notes are as they were."):Say.t("The lock could not be turned off: {0}. Your notes are as they were.",Say.t(e.getMessage())));});
         });
     }
 
@@ -1916,7 +1920,7 @@ public final class MainActivity extends Activity {
         StringBuilder laid=new StringBuilder();
         for(int i=0;i<words.size();i++){laid.append(String.format(java.util.Locale.ROOT,"%2d. %-9s",i+1,words.get(i)));laid.append(i%2==1?"\n":"  ");}
         TextView block=label(laid.toString().trim(),READING,INK);block.setTypeface(android.graphics.Typeface.MONOSPACE,android.graphics.Typeface.BOLD);
-        block.setTextIsSelectable(true);block.setContentDescription("Your 12 recovery words");
+        block.setTextIsSelectable(true);block.setContentDescription(Say.t("Your 12 recovery words"));
         GradientDrawable card=new GradientDrawable();card.setColor(CARD);card.setCornerRadius(dp(12));card.setStroke(Math.max(1,dp(1)),LINE);
         block.setBackground(card);block.setPadding(dp(16),dp(14),dp(16),dp(14));
         LinearLayout.LayoutParams place=new LinearLayout.LayoutParams(-1,-2);place.setMargins(0,dp(14),0,dp(8));body.addView(block,place);
@@ -2176,7 +2180,7 @@ public final class MainActivity extends Activity {
         }
         final boolean may=roundsAdmin;
         View plus=disc("+",true);
-        plus.setContentDescription(may?"Add someone":"Add someone. Only the owner or an admin can add people.");
+        plus.setContentDescription(Say.t(may?"Add someone":"Add someone. Only the owner or an admin can add people."));
         if(!may)plus.setAlpha(0.45f);
         plus.setOnClickListener(v->{if(may)addSomeoneHere();else toast("Only the owner or an admin can add people");});
         rounds.addView(plus);
@@ -2198,7 +2202,7 @@ public final class MainActivity extends Activity {
             words.addView(line(one.linked()?one.standing():one.notLinked(Post.here()),QUIET,MUTED));
             line.addView(words,new LinearLayout.LayoutParams(0,-2,1f));
             line.setBackgroundResource(touchFeedback());
-            line.setContentDescription(one.linked()?one.called()+": "+one.standing():one.notLinked(Post.here()));
+            line.setContentDescription(Say.t(one.linked()?"{0}: {1}":"{0}",one.linked()?one.called():one.notLinked(Post.here()),one.standing()));
             line.setOnClickListener(v->{sheet.close();roundMenu(anchor,one);});
             sheet.body().addView(line,new LinearLayout.LayoutParams(-1,-2));
         }
@@ -2307,7 +2311,7 @@ public final class MainActivity extends Activity {
         size.setMargins(0,0,dp(6),0);
         holder.setLayoutParams(size);
         holder.setMinimumWidth(dp(48));holder.setMinimumHeight(dp(48));
-        holder.setContentDescription(one.linked()?one.called()+": "+one.standing():one.notLinked(Post.here()));
+        holder.setContentDescription(Say.t(one.linked()?"{0}: {1}":"{0}",one.linked()?one.called():one.notLinked(Post.here()),one.standing()));
         holder.setBackgroundResource(borderlessFeedback());
         return holder;
     }
@@ -2371,7 +2375,7 @@ public final class MainActivity extends Activity {
 
     /** The same line, borrowed for as long as something is happening. */
     private void status(String words) {
-        if(status!=null){status.setTextColor(MUTED);status.setText(words);status.setVisibility(View.VISIBLE);}
+        if(status!=null){status.setTextColor(MUTED);status.setText(Say.t(words));status.setVisibility(View.VISIBLE);}
     }
 
     /**
@@ -2380,7 +2384,7 @@ public final class MainActivity extends Activity {
      */
     void saidState() {
         if(status==null)return;
-        if(failed){status.setTextColor(WARN);status.setText(R.string.save_failed);status.setVisibility(View.VISIBLE);return;}
+        if(failed){status.setTextColor(WARN);status.setText(Say.t("Not saved · tap to retry"));status.setVisibility(View.VISIBLE);return;}
         // A copy shared to be read says so, in the place the state of the page is said, for as long as it is one.
         if(readOnly){status("Read only");return;}
         // Gone rather than empty, so that a name with nothing under it sits in the middle of the bar.
@@ -2447,7 +2451,7 @@ public final class MainActivity extends Activity {
         PhoneLock.tidy(this);
         // Locked, and not opened since the app started: the password first, and nothing of the notebook before it.
         if(!PhoneLock.open(this)){lockedOut=true;usePaper(paperNow());unlockScreen();return;}
-        store=NoteStore.of(this);store.filesOut=note->filesChanged(store.keptWith(note),note);background=new Background(handler::post);privately=new PrivateScreen(this);helpAlarm=new HelpAlarm(this);
+        store=NoteStore.of(this);store.filesOut=note->filesChanged(store.keptWith(note),note);store.mirrorsOut=()->Post.mirrorsChanged(this,store,keys());background=new Background(handler::post);privately=new PrivateScreen(this);helpAlarm=new HelpAlarm(this);mirror=new PhoneMirror(this);
         if(state!=null){homeScreen().restoreViewport(state);readingPosition=state.getBundle("readingPosition");
             // The tab it was on, so turning the phone keeps it: the screen is made again and opened on the first tab (the owner,
             // 2026-11-16: "when to phone flips, landscape, it goes to the first tab of the note").
@@ -2565,13 +2569,13 @@ public final class MainActivity extends Activity {
         final String book=note.book;
         final String from=cameFrom!=null&&!cameFrom.isEmpty()&&note.id!=null&&note.id.equals(cameFromNote)?cameFrom.get(cameFrom.size()-1).name:null;
         background.submit(()->{
-            List<String> names=new ArrayList<>();names.add("Home");
+            List<String> names=new ArrayList<>();names.add(Say.t("Home"));
             if(book!=null&&!NoteStore.home(book))for(String id:store.pathOf(book))if(!NoteStore.home(id))names.add(store.collectionName(id));
             return names;
         },names->{
             if(active!=note||backTo==null||notePath==null)return;
             String back=from!=null?from:names.get(names.size()-1);
-            backTo.setContentDescription("Back to "+back);
+            backTo.setContentDescription(Say.t("Back to {0}",back));
             // Then the note's own name, the last step (decision 371): said again when its title changes (showTitle).
             pathFolders=String.join(" › ",names);
             notePath.setText(PathLine.withNote(pathFolders," › ",note.title));
@@ -2645,7 +2649,7 @@ public final class MainActivity extends Activity {
         pageFace=new View(this);pageIcon="";pagePicture=null;
         faceReach.addView(pageFace,new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER));
         faceReach.setBackgroundResource(borderlessFeedback());
-        faceReach.setContentDescription("This note's icon. Tap to change it.");
+        faceReach.setContentDescription(Say.t("This note's icon. Tap to change it."));
         faceReach.setOnClickListener(v->{
             if(readOnly){toast("Read only");return;}
             if(active!=null)picker().open(new NoteStore.Branch(NoteStore.Branch.Kind.PAGE,active.id,active.book,
@@ -2658,7 +2662,7 @@ public final class MainActivity extends Activity {
         named.setTypeface(named.getTypeface(),android.graphics.Typeface.BOLD);
         named.setSingleLine(true);named.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         named.setEllipsize(TextUtils.TruncateAt.END);
-        named.setContentDescription("This note's title. Tap to change it.");
+        named.setContentDescription(Say.t("This note's title. Tap to change it."));
         named.setMinimumHeight(dp(44));
         named.setOnClickListener(v->renameNote());
         // Held, the note's own menu, the same one it has everywhere else.
@@ -2720,7 +2724,7 @@ public final class MainActivity extends Activity {
         page=new Pad(this,LINE);page.setGravity(Gravity.TOP);page.setTextSize(pageSize());page.setTextColor(INK);
         // A little paper under the last line, and no more: a page that kept a keyboard's worth of it
         // scrolled that emptiness into view as you wrote, and the writing was pushed off the top.
-        page.setLineSpacing(dp(6),1f);page.setPadding(0,dp(2),0,dp(24));page.setContentDescription("Note");
+        page.setLineSpacing(dp(6),1f);page.setPadding(0,dp(2),0,dp(24));page.setContentDescription(Say.t("Note"));
         page.selectionMoved=this::leftPaper;page.paperBelow=true;
         holds("");
         // A page has no name of its own: it is known by its first line. An empty one says so, and from the
@@ -3121,7 +3125,7 @@ public final class MainActivity extends Activity {
         NoteStore.Held held=store.file(id);
         if(held==null||!picture(held)||held.bytes>Attachment.LIMIT)return null;
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-        PhoneLock.copyOut(store.fileFor(id),bytes);
+        PhoneLock.copyOut(store,id,bytes);
         byte[] all=bytes.toByteArray();
         android.graphics.BitmapFactory.Options size=new android.graphics.BitmapFactory.Options();size.inJustDecodeBounds=true;
         android.graphics.BitmapFactory.decodeByteArray(all,0,all.length,size);
@@ -3500,7 +3504,7 @@ public final class MainActivity extends Activity {
             float round=dp(10);face.setCornerRadii(new float[]{round,round,round,round,0,0,0,0});
             face.setColor(open?PAPER:mix(tabBand,INK,0.06f));
             card.setBackground(face);
-            card.setContentDescription("Tab "+called+(open?", open":""));
+            card.setContentDescription(Say.t(open?"Tab {0}, open":"Tab {0}",called));
             card.setOnClickListener(v->switchTab(index));
             // Held, a tab is in hand: pulled along the row it is carried and put where it is let go, as things are carried
             // on Home; let go where it was held, its menu (the owner, 2026-10-24: "We have to be able to drag and reorder
@@ -3914,7 +3918,13 @@ public final class MainActivity extends Activity {
     private void sendIn(String id,long wait) {
         due.put(id,android.os.SystemClock.uptimeMillis()+wait);
         nextSend();
+        // Saved: written out to its file on this phone too, a moment later (decision 379).
+        if(mirror!=null)mirror.soon();
     }
+    /** A note whose file on this phone changed, taken in as the owner's edit: it goes as any edit goes. */
+    void sendTaken(String id){if(id!=null)sendIn(id,1000);}
+    /** The open note written down now, before something else reads the notebook (Keep as a file… names it by its title). */
+    void saveNow(){save();}
 
     private void nextSend() {
         handler.removeCallbacks(sendSoon);
@@ -4092,7 +4102,7 @@ public final class MainActivity extends Activity {
             final List<String> spans=new ArrayList<>(TEMP_SPANS);spans.add(UNTIL_DELETED);
             final int[] chosen={NoteStore.keeps(until)?TEMP_SPANS.size():tempSpan()};
             LinearLayout body=inside();
-            if(until>0)body.addView(label(NoteStore.goneIn(until,System.currentTimeMillis())+".",READING,INK));
+            if(until>0)body.addView(label(NoteStore.goneIn(until,System.currentTimeMillis()),READING,INK));
             body.addView(dropRow(until>0?"Instead, gone in":"Gone in",spans,null,chosen[0],spans.get(chosen[0]),picked->chosen[0]=picked));
             body.addView(under("Then it is deleted for good, for everybody who has it on Mininotes 0.2.016 or later."));
             final Runnable keep=()->{};
@@ -4308,7 +4318,7 @@ public final class MainActivity extends Activity {
         final Sharing.Scope scope=thing.kind==NoteStore.Branch.Kind.PAGE?Sharing.Scope.PAGE:Sharing.Scope.COLLECTION;
         final boolean toMine=until>0&&tempToMine();
         background.submit(()->{store.makeTemporary(thing.kind,thing.id,until);if(toMine)store.toMyDevices(scope,thing.id);return null;},done->{
-            toast(until>0?NoteStore.goneIn(until,System.currentTimeMillis())+", for everybody":"Not temporary any more");
+            toast(until>0?Say.t("{0}, for everybody",Say.t(NoteStore.goneIn(until,System.currentTimeMillis()))):"Not temporary any more");
             refresh();
             // A note's time goes with it, as its words do: now, to whoever has it.
             sendAfterSharing(thing.kind==NoteStore.Branch.Kind.PAGE?Sharing.Scope.PAGE:Sharing.Scope.COLLECTION,thing.id);
@@ -4359,7 +4369,7 @@ public final class MainActivity extends Activity {
                 ((FrameLayout)rungs.getChildAt(rung)).getChildAt(0).setBackgroundColor(rung<=now?ACCENT:LINE);
             smaller.setTextColor(now>0?INK:MUTED);
             bigger.setTextColor(now<SIZES.length-1?INK:MUTED);
-            rungs.setContentDescription("Text size, step "+(now+1)+" of "+SIZES.length);
+            rungs.setContentDescription(Say.t("Text size, step {0} of {1}",now+1,SIZES.length));
         };
         // Each rung is worth reaching for, so the bar is drawn inside a square you can actually hit.
         for(int step=0;step<SIZES.length;step++) {
@@ -4368,7 +4378,7 @@ public final class MainActivity extends Activity {
             reach.setPadding(dp(3),dp(10),dp(3),dp(10));
             View rung=new View(this);
             reach.addView(rung,new FrameLayout.LayoutParams(dp(3),dp(7)+step*dp(2),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL));
-            reach.setContentDescription("Text size "+(step+1)+" of "+SIZES.length);
+            reach.setContentDescription(Say.t("Text size {0} of {1}",step+1,SIZES.length));
             reach.setOnClickListener(v->{choose.accept(which);mark.run();});
             rungs.addView(reach,new LinearLayout.LayoutParams(0,-2,1));
         }
@@ -4425,7 +4435,7 @@ public final class MainActivity extends Activity {
             // Never a private code, nor the rest of its line, handed to another app (decision 114).
             // A box's words go as words, without its "⌖ row %" (decision 352); a picture in the writing as "[picture: Beach]" (decision 353).
             Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,PrivateCode.scrub(PictureLines.plainNote(text,Say.t(PictureLines.SAID))));
-            startActivity(Intent.createChooser(send,"Send"));
+            startActivity(Intent.createChooser(send,Say.t("Send")));
         });
     }
 
@@ -4477,7 +4487,8 @@ public final class MainActivity extends Activity {
         // Every level's bar is built to the same measure — one place on the left, one in the middle, two on
         // the right — so the name never moves as you go in and out. The arrow exists only where there is a
         // level above; where there is not, its place is kept empty rather than closed up.
-        if(carrying!=null)top.addView(heavy("←","Stop moving",30,INK,v->{carrying=null;browse();}));
+        // Said as what is going on: Copy to… is a copy, not a move.
+        if(carrying!=null)top.addView(heavy("←",copying?"Stop copying":"Stop moving",30,INK,v->{carrying=null;browse();}));
         else if(trail.size()>1)top.addView(heavy("←","Up to "+trail.get(trail.size()-2).name,30,INK,v->climb(trail.size()-2)));
         else top.addView(new View(this),new LinearLayout.LayoutParams(dp(48),dp(48)));
         // The shelves are the app's own rooms, so they say whose they are; the note screen stays bare, its
@@ -4583,7 +4594,7 @@ public final class MainActivity extends Activity {
         bar.setPadding(dp(14),dp(4),dp(6),dp(4));bar.setMinimumHeight(dp(56));
         GradientDrawable edge=new GradientDrawable();edge.setColor(CARD);edge.setCornerRadius(dp(14));edge.setStroke(Math.max(1,dp(1)),LINE);
         bar.setBackground(edge);
-        TextView dot=label("●",READING,0xFFD63031);dot.setContentDescription("Recording");
+        TextView dot=label("●",READING,0xFFD63031);dot.setContentDescription(Say.t("Recording"));
         bar.addView(dot);
         recordingTime=label("0:00",READING,INK);recordingTime.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);recordingTime.setPadding(dp(8),0,dp(10),0);
         bar.addView(recordingTime);
@@ -4591,7 +4602,7 @@ public final class MainActivity extends Activity {
         bar.addView(limit,new LinearLayout.LayoutParams(0,-2,1));
         bar.addView(tap("Cancel","Cancel, and throw the recording away",QUIET,MUTED,v->cancelRecording()));
         TextView stop=label("Stop",READING,PAPER);stop.setGravity(Gravity.CENTER);stop.setPadding(dp(18),dp(10),dp(18),dp(10));
-        stop.setMinimumHeight(dp(44));stop.setContentDescription("Stop, and keep it with this note");
+        stop.setMinimumHeight(dp(44));stop.setContentDescription(Say.t("Stop, and keep it with this note"));
         GradientDrawable filled=new GradientDrawable();filled.setColor(ACCENT);filled.setCornerRadius(dp(10));stop.setBackground(filled);
         stop.setOnClickListener(v->stopRecording(null));
         bar.addView(stop);
@@ -4754,7 +4765,7 @@ public final class MainActivity extends Activity {
         // Opening it through the lock takes a moment on a long one: the card says it has been heard.
         String opening=PLAY+" …";
         words.setText(opening);
-        background.submit(()->{ByteArrayOutputStream all=new ByteArrayOutputStream();PhoneLock.copyOut(store.fileFor(id),all);return all.toByteArray();},bytes->{
+        background.submit(()->{ByteArrayOutputStream all=new ByteArrayOutputStream();PhoneLock.copyOut(store,id,all);return all.toByteArray();},bytes->{
             if(!id.equals(playingId))return;
             android.media.MediaPlayer made=new android.media.MediaPlayer();
             try {
@@ -4767,7 +4778,7 @@ public final class MainActivity extends Activity {
                 made.release();stopPlaying();
                 alert("This phone could not play "+file.name+". Tap its name to open it in another app.");
             }
-        },e->{stopPlaying();alert("Could not read "+file.name+". Nothing was changed.");});
+        },e->{stopPlaying();alert(Say.t("Could not read {0}. Nothing was changed.",file.name));});
     }
 
     /** The card as it stands: ❚❚ while it plays, where it has got to while it is part way, its length otherwise. */
@@ -4804,10 +4815,10 @@ public final class MainActivity extends Activity {
         int many=attached.getChildCount();
         filesCount.setVisibility(many==0?View.GONE:View.VISIBLE);
         filesAlong.setVisibility(many>0&&filesOpen?View.VISIBLE:View.GONE);
-        String going=(String)filesCount.getTag(),files=many==1?"1 file":many+" files";
+        String going=(String)filesCount.getTag(),files=many==1?Say.t("1 file"):Say.t("{0} files",many);
         String said=files+(going==null?"":" \u00B7 "+going)+(filesOpen?"  \u25B4":"  \u25BE");
         filesCount.setText(said);
-        filesCount.setContentDescription((filesOpen?"Hide ":"Show ")+files+(going==null?"":", "+going.toLowerCase(java.util.Locale.ROOT)));
+        filesCount.setContentDescription(Say.t(going==null?(filesOpen?"Hide {0}":"Show {0}"):filesOpen?"Hide {0}, {1}":"Show {0}, {1}",files,going));
     }
 
     /**
@@ -4953,7 +4964,7 @@ public final class MainActivity extends Activity {
         disc.setBackground(round);
         View glyph=new View(this);glyph.setBackground(IconFace.bare(this,"timer",INK,0));
         disc.addView(glyph,new FrameLayout.LayoutParams(px,px));
-        disc.setContentDescription("Temporary");
+        disc.setContentDescription(Say.t("Temporary"));
         return disc;
     }
 
@@ -4982,7 +4993,7 @@ public final class MainActivity extends Activity {
         GradientDrawable disc=new GradientDrawable();
         disc.setShape(GradientDrawable.OVAL);disc.setColor(PAPER);
         star.setBackground(disc);
-        star.setContentDescription("A favourite");
+        star.setContentDescription(Say.t("A favourite"));
         return star;
     }
 
@@ -5243,6 +5254,8 @@ public final class MainActivity extends Activity {
         keyboard(false);
         final NoteStore.Branch here=thing;
         Sheet sheet=new Sheet();
+        // A folder kept outside says where it lives first, here and on the other devices (docs/FILES.md, decision 379).
+        if(mirror!=null&&!room&&mirror.where(sheet,here))sheet.line();
         sheet.ladder(here);
         sheet.palette(here);
         sheet.tones(here);
@@ -5326,7 +5339,9 @@ public final class MainActivity extends Activity {
             // Every thing moves now: a note into any collection, a collection onto the top level or into any
             // collection that is not inside it (docs/HOME.md, decision 14). A collection on the top level had
             // nowhere to go when there were three levels, and so had no row.
-            sheet.row("Move to…",()->{carrying=here;browse();});
+            sheet.row("Move to…",()->{copying=false;carrying=here;browse();});
+            // An ordinary copy, put down the way Move to… puts it (decision 379): into a folder kept outside, written out there too.
+            sheet.row("Copy to…",()->{copying=true;carrying=here;browse();});
             // A note among the place's notes and files, ticked with others and copied together (decision 366), as a file has it.
             if(here.kind==NoteStore.Branch.Kind.PAGE&&homeScreen().placeShown()!=Several.Place.NONE)
                 sheet.row("Choose several…",()->homeScreen().chooseSeveral(homeScreen().placeShown(),homeScreen().folder.id(),here));
@@ -5368,6 +5383,8 @@ public final class MainActivity extends Activity {
                 if(how!=null)sheet.row("Stamp on Minima…",how,()->{if(active!=null&&here.id.equals(active.id))save();PhoneStamp.thing(this,here.id,true);});
                 else sheet.row("Stamp on Minima…",()->{if(active!=null&&here.id.equals(active.id))save();PhoneStamp.thing(this,here.id,true);});
             }
+            // Kept as a file on this phone too, or as a folder here, where the PC has its rows (FOLDER-SCREENS.md, section 6).
+            if(mirror!=null)mirror.rows(sheet,here);
             sheet.row("Archive",()->putAway(here,false));
             sheet.row("Move to bin",()->putAway(here,true));
             // The help request's switch moved out of here into the owner's Profile, one clear place to control it (decision 115).
@@ -5411,7 +5428,8 @@ public final class MainActivity extends Activity {
         }
         // Then the people, just above you (decision 200).
         // History after People and devices: what went to them and came from them (decision 305).
-        if(app){sheet.row("From another device…",this::addFromSomeone);sheet.row("People and devices…",this::addressBook);sheet.row("History…",this::history);sheet.row("My profile…",this::profile);}
+        // Beside it, a folder of this phone taken in and kept in step, as the PC's Sync a folder of this PC… (decision 379).
+        if(app){sheet.row("From another device…",this::addFromSomeone);if(mirror!=null)sheet.row("Sync a folder of this phone…",mirror::syncFolderOfThisPhone);sheet.row("People and devices…",this::addressBook);sheet.row("History…",this::history);sheet.row("My profile…",this::profile);}
     }
 
     // ---- a contact in trouble, said at the top (decision 188; see Troubles) ------------------------------------------------
@@ -5616,7 +5634,7 @@ public final class MainActivity extends Activity {
         if(was!=SyncMark.SENT&&was!=SyncMark.GONE)return;
         owedMark.setTag(SyncMark.WAITING);
         wear(owedMark,SyncMark.WAITING,inkOf(SyncMark.WAITING),"");
-        owedMark.setContentDescription(SyncMark.WAITING.said("this phone"));
+        owedMark.setContentDescription(Say.t(SyncMark.WAITING.said("this phone")));
     }
 
     /** A mark's colour on the paper in use: amber and red shared with the PC, the paper's own grey and green. */
@@ -5656,8 +5674,8 @@ public final class MainActivity extends Activity {
                 // The number only where there is more than one: a ring with a 1 beside it says the same
                 // thing twice, and the mark is meant to be read at a glance rather than counted.
                 which==SyncMark.WAITING&&owed>1?(owed>9?"9+":String.valueOf(owed)):"");
-            mark.setContentDescription(which==SyncMark.WAITING&&owed>1
-                ?owed+" notes are waiting to go. Says what waits, and sends them.":which.said("this phone"));
+            mark.setContentDescription(Say.t(which==SyncMark.WAITING&&owed>1
+                ?"{0} notes are waiting to go. Says what waits, and sends them.":"{1}",owed,which.said("this phone")));
         },e->{});
     }
 
@@ -6040,7 +6058,7 @@ public final class MainActivity extends Activity {
             same.setOnClickListener(v->{if(Reading.followsDevice(own[0]))return;own[0]=Reading.NONE;sizeNote(thing,Reading.NONE);repaintMarks();});
             marks.add(()->{boolean follows=Reading.followsDevice(own[0]);
                 words.setTextColor(INK);tick.setTextColor(INK);tick.setVisibility(follows?View.VISIBLE:View.INVISIBLE);
-                same.setContentDescription("Same as other notes"+(follows?", chosen":""));});
+                same.setContentDescription(Say.t(follows?"{0}, chosen":"{0}",Say.t("Same as other notes")));});
             marks.get(marks.size()-1).run();
             body.addView(same,new LinearLayout.LayoutParams(-1,-2));
             if(open)return;
@@ -6068,7 +6086,7 @@ public final class MainActivity extends Activity {
                 FrameLayout reach=new FrameLayout(MainActivity.this);
                 reach.setPadding(dp(2),dp(9),dp(2),dp(9));
                 reach.addView(new View(MainActivity.this),new FrameLayout.LayoutParams(dp(20),dp(20),Gravity.CENTER));
-                reach.setContentDescription(Tint.NAMES[colour]+" for "+thing.name);
+                reach.setContentDescription(Say.t("Colour {0} for {1}",Say.t(Tint.NAMES[colour]),thing.name));
                 reach.setOnClickListener(v->{
                     if(chosen[0]==which)return;
                     chosen[0]=which;paintThing(thing,which);repaintMarks();
@@ -6148,8 +6166,7 @@ public final class MainActivity extends Activity {
                 grip.setSize(dp(26),dp(26));
                 slide.setThumb(grip);
                 slide.setThumbOffset(0);
-                slide.setContentDescription("Colour strength, "+(now+1)+" of "+Tint.TONES.length
-                    +". Pastel at the left, the colour itself at the right.");
+                slide.setContentDescription(Say.t("Colour strength {0} of {1}. Pastel at the left, the colour itself at the right.",now+1,Tint.TONES.length));
             };
             slide.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
                 @Override public void onProgressChanged(android.widget.SeekBar bar,int at,boolean byHand) {
@@ -6263,7 +6280,7 @@ public final class MainActivity extends Activity {
      */
     void nameable(final TextView shown,final NoteStore.Branch branch) {
         if(branch.kind!=NoteStore.Branch.Kind.COLLECTION&&branch.kind!=NoteStore.Branch.Kind.BOOK)return;
-        shown.setContentDescription("Rename "+branch.name);
+        shown.setContentDescription(Say.t("Rename {0}",branch.name));
         // Something just made opens its own name, keyboard and all, with the made-up name selected: the
         // first thing typed replaces it. Nothing has to be pressed to get there, and nothing has to be
         // pressed to leave - tapping away keeps whatever is in it, the same as every other name here.
@@ -6346,7 +6363,7 @@ public final class MainActivity extends Activity {
                 if(first.length()>60)first=first.substring(0,60)+"…";
                 entry.addView(label(first.isEmpty()?"(empty)":first,READING,MUTED));
                 entry.addView(label(version.ours()?"Written here":Say.t("Came from {0}",version.source),READING,MUTED));
-                entry.setContentDescription("Look at the version from "+when(version.at));
+                entry.setContentDescription(Say.t("Look at the version from {0}",when(version.at)));
                 entry.setOnClickListener(v->lookAtVersion(thing,version));
                 body.addView(entry);
             }
@@ -7109,7 +7126,7 @@ public final class MainActivity extends Activity {
             words.addView(where);
         }
         row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
-        row.setContentDescription("Open "+hit.name);
+        row.setContentDescription(Say.t("Open {0}",hit.name));
         row.setOnClickListener(v->{box.dismiss();goTo(hit);if(hit.kind==NoteStore.Branch.Kind.PAGE&&!searchedFor.isEmpty())findInPage(hit.id,searchedFor);});
         row.setOnLongClickListener(v->{menuFromBox(box,hit);return true;});
         return row;
@@ -7175,7 +7192,7 @@ public final class MainActivity extends Activity {
             beside.setMargins(dp(8),0,dp(4),0);
             row.addView(mark,beside);
         }
-        row.setContentDescription("Open "+thing.name+(thing.kept?", a favourite":""));
+        row.setContentDescription(Say.t(thing.kept?"Open {0}, a favourite":"Open {0}",thing.name));
         row.setOnClickListener(v->{box.dismiss();goTo(thing);});
         row.setOnLongClickListener(v->{menuFromBox(box,thing);return true;});
         return row;
@@ -7234,15 +7251,17 @@ public final class MainActivity extends Activity {
         final NoteStore.Branch held=carrying;
         LinearLayout says=new LinearLayout(this);says.setGravity(Gravity.CENTER_VERTICAL);says.setPadding(dp(20),dp(2),dp(6),dp(12));
         LinearLayout words=column();
-        words.addView(line("Moving "+held.name,16,INK));
+        words.addView(line(Say.t(copying?"Copying {0}":"Moving {0}",held.name),16,INK));
         // A collection can go onto the top level as well, which is the first line offered it.
-        words.addView(label(held.kind==NoteStore.Branch.Kind.PAGE
-            ?"Tap the folder to move it into." : "Tap the folder to move it into, or Home.",READING,MUTED));
+        words.addView(label(copying?(held.kind==NoteStore.Branch.Kind.PAGE?"Tap the folder to copy it into.":"Tap the folder to copy it into, or Home.")
+            :held.kind==NoteStore.Branch.Kind.PAGE?"Tap the folder to move it into." : "Tap the folder to move it into, or Home.",READING,MUTED));
         says.addView(words,new LinearLayout.LayoutParams(0,-2,1));
         return says;
     }
 
     void refresh() {
+        // Something moved, arrived or was made: what is kept on this phone too follows a moment later (decision 379).
+        if(mirror!=null)mirror.soon();
         // Home reads itself again, and any pop-up and the dock with it, each keeping its place (see HomeScreen.refresh).
         if(home!=null&&home.showing()){home.refresh();return;}
         // Whichever this level is drawn on, a read that comes back for a level you have since left is dropped.
@@ -7334,7 +7353,7 @@ public final class MainActivity extends Activity {
         text.addView(line(thing.name,READING,INK));
         TextView what=line(thing.detail,READING,MUTED);what.setPadding(0,dp(3),0,0);text.addView(what);
         row.addView(text,new LinearLayout.LayoutParams(0,-2,1));
-        row.setContentDescription(thing.name+", "+thing.detail);
+        row.setContentDescription(Say.t("{0}, {1}",thing.name,Say.t(thing.detail)));
         row.setOnClickListener(v->awaySheet(v,thing,bin));
         return row;
     }
@@ -7357,7 +7376,7 @@ public final class MainActivity extends Activity {
         LinearLayout text=column();
         // The mark after the name, as the stars on the other rows are, so every name starts in one column.
         TextView named=line(favourites?branch.name+"  \u2605":branch.name,19,itself?MUTED:INK);
-        if(drops){named.setText(TrayMark.after(branch.name,MUTED));named.setContentDescription(branch.name);}
+        if(drops){named.setText(TrayMark.after(branch.name,MUTED));named.setContentDescription(Say.t("{0}",branch.name));}
         if(!destination&&!favourites&&!drops)nameable(named,branch);
         text.addView(named);
         String under=itself?"where it is now":branch.detail;
@@ -7365,31 +7384,30 @@ public final class MainActivity extends Activity {
         card.addView(text,new LinearLayout.LayoutParams(0,-2,1));
 
         if(destination) {
-            card.setContentDescription(itself?branch.name+", where it is now":"Move into "+branch.name);
+            card.setContentDescription(Say.t(itself?"{0}, where it is now":"Move into {0}",branch.name));
             if(!itself)card.setOnClickListener(v->putDown(branch));
             return card;
         }
         if(branch.kind==NoteStore.Branch.Kind.LIBRARY) {
             card.addView(arrow(branch));
-            card.setContentDescription("Share everything");
+            card.setContentDescription(Say.t("Share everything"));
             card.setOnClickListener(v->shareSheet(Sharing.Scope.LIBRARY,Sharing.EVERYTHING,"Everything"));
             placeHeld(card,branch);
             return card;
         }
         if(favourites||drops||branch.kind==NoteStore.Branch.Kind.ARCHIVE||branch.kind==NoteStore.Branch.Kind.BIN) {
-            card.setContentDescription(favourites||drops?"Open "+branch.name.toLowerCase(java.util.Locale.ROOT)+", "+branch.detail
-                :"Open the "+branch.name.toLowerCase(java.util.Locale.ROOT));
+            card.setContentDescription(Say.t(favourites||drops?"Open {0}, {1}":branch.kind==NoteStore.Branch.Kind.ARCHIVE?"Open the archive":"Open the bin",Say.t(branch.name),Say.t(branch.detail)));
             card.setOnClickListener(v->enter(branch));
             placeHeld(card,branch);
             return card;
         }
         if(theirs) {
-            card.setContentDescription("Shared with me");
+            card.setContentDescription(Say.t("Shared with me"));
             card.setOnClickListener(v->alert("Notes another device shares with you arrive here."));
             placeHeld(card,branch);
             return card;
         }
-        card.setContentDescription("Open "+branch.name+(branch.kept?", a favourite":""));
+        card.setContentDescription(Say.t(branch.kept?"Open {0}, a favourite":"Open {0}",branch.name));
         // From among the favourites a thing is opened where it really is, not as if it were inside them.
         card.setOnClickListener(v->{if(amongFavourites())goTo(branch);else enter(branch);});
         if(branch.kept&&!amongFavourites())card.addView(star(dp(22)),new LinearLayout.LayoutParams(dp(22),dp(22)));
@@ -7415,7 +7433,7 @@ public final class MainActivity extends Activity {
         text.addView(line(branch.name,READING,INK));
         if(!branch.detail.isEmpty()){TextView sub=line(branch.detail,14,MUTED);sub.setPadding(0,dp(2),0,0);text.addView(sub);}
         row.addView(text,new LinearLayout.LayoutParams(0,-2,1));
-        row.setContentDescription("Open "+branch.name+(branch.kept?", a favourite":""));
+        row.setContentDescription(Say.t(branch.kept?"Open {0}, a favourite":"Open {0}",branch.name));
         row.setOnClickListener(v->open(branch.id));
         if(branch.kept&&!amongFavourites())row.addView(star(dp(22)),new LinearLayout.LayoutParams(dp(22),dp(22)));
         View mark=shareBadge(branch,dp(24));
@@ -7432,7 +7450,7 @@ public final class MainActivity extends Activity {
         TextView add=label("+   "+adding(),16,ACCENT);
         add.setGravity(Gravity.CENTER);add.setPadding(dp(18),dp(17),dp(18),dp(17));
         add.setBackground(shape(0,LINE,true));add.setForeground(getDrawable(touchFeedback()));
-        add.setContentDescription(adding());
+        add.setContentDescription(Say.t(adding()));
         add.setOnClickListener(v->addHere());
         LinearLayout.LayoutParams place=new LinearLayout.LayoutParams(-1,-2);place.setMargins(dp(20),dp(4),dp(20),dp(10));
         add.setLayoutParams(place);
@@ -7485,9 +7503,8 @@ public final class MainActivity extends Activity {
         GradientDrawable disc=new GradientDrawable();
         disc.setShape(GradientDrawable.OVAL);disc.setColor(PAPER);
         mark.setBackground(disc);
-        mark.setContentDescription(which==SyncMark.HERE||which==SyncMark.PAUSED?which.said("this phone")
-            :(branch.state==Sharing.State.THEIRS?"Shared with you by another device":Sharing.describe(branch.state,branch.shared))
-                +". "+which.said("this phone"));
+        mark.setContentDescription(Say.t(which==SyncMark.HERE||which==SyncMark.PAUSED?"{1}":"{0}. {1}",
+            branch.state==Sharing.State.THEIRS?Say.t("Shared with you by another device"):Say.t(Sharing.describe(branch.state,branch.shared)),which.said("this phone")));
         mark.setOnClickListener(v->{
             if(which==SyncMark.WAITING)whatWaits(branch.kind,branch.id,branch.name);
             else aboutSharing(branch);
@@ -7504,7 +7521,7 @@ public final class MainActivity extends Activity {
     private TextView waitingMark(NoteStore.Branch branch) {
         TextView mark=label(branch.waiting>1?"\u2191 "+branch.waiting:"\u2191",15,ACCENT);
         mark.setGravity(Gravity.CENTER);mark.setMinWidth(dp(40));mark.setPadding(dp(4),0,dp(8),0);
-        mark.setContentDescription(branch.waiting==1?"One note not sent yet":branch.waiting+" notes not sent yet");
+        mark.setContentDescription(Say.t(branch.waiting==1?"One note not sent yet":"{0} notes not sent yet",branch.waiting));
         return mark;
     }
 
@@ -7523,8 +7540,7 @@ public final class MainActivity extends Activity {
         TextView mark=label(said,brief?11:12,branch.waiting>0?ACCENT:MUTED);
         mark.setGravity(brief?Gravity.CENTER:Gravity.END);
         mark.setSingleLine(true);mark.setEllipsize(TextUtils.TruncateAt.END);
-        mark.setContentDescription(Sharing.says(branch.state,branch.waiting,false)
-            +", "+Sharing.describe(branch.state,branch.shared));
+        mark.setContentDescription(Say.t("{0}, {1}",Say.t(Sharing.says(branch.state,branch.waiting,false)),Say.t(Sharing.describe(branch.state,branch.shared))));
         return mark;
     }
 
@@ -7596,8 +7612,7 @@ public final class MainActivity extends Activity {
 
 
         tile.setBackgroundResource(touchFeedback());
-        tile.setContentDescription((branch.holds?"Open "+branch.name:"Open the note "+branch.name)
-            +(branch.kept?", a favourite":""));
+        tile.setContentDescription(Say.t(branch.holds?(branch.kept?"Open {0}, a favourite":"Open {0}"):branch.kept?"Open the note {0}, a favourite":"Open the note {0}",branch.name));
         tile.setOnClickListener(v->{
             if(amongFavourites())goTo(branch);
             else if(branch.kind==NoteStore.Branch.Kind.PAGE)open(branch.id);
@@ -7679,7 +7694,7 @@ public final class MainActivity extends Activity {
         name.setGravity(Gravity.CENTER);name.setPadding(0,dp(6),0,0);
         tile.addView(name,new LinearLayout.LayoutParams(-1,-2));
         tile.setBackgroundResource(touchFeedback());
-        tile.setContentDescription(adding());
+        tile.setContentDescription(Say.t(adding()));
         tile.setOnClickListener(v->addHere());
         return tile;
     }
@@ -7721,7 +7736,7 @@ public final class MainActivity extends Activity {
             tile.addView(fresh,new LinearLayout.LayoutParams(-1,-2));
         }
         tile.setBackgroundResource(touchFeedback());
-        tile.setContentDescription(branch.name+", "+branch.detail);
+        tile.setContentDescription(Say.t("{0}, {1}",branch.name,Say.t(branch.detail)));
         tile.setOnClickListener(v->{
             if(branch.kind==NoteStore.Branch.Kind.INBOX)
                 alert("Notes another device shares with you arrive on Home, marked as having come from it.");
@@ -8301,6 +8316,8 @@ public final class MainActivity extends Activity {
     private void putDown(NoteStore.Branch place) {
         if(carrying==null)return;
         final NoteStore.Branch moved=carrying;final String destination=place.id,into=place.name;
+        // A copy is a new thing of its own where it is put, beside the first one included, as Paste makes one.
+        if(copying){copying=false;doCopy(moved,destination,into);return;}
         if(destination.equals(moved.parent)){carrying=null;toast("Already there");browse();return;}
         background.submit(()->{
             List<Sharing.Rule> rules=store.shares();
@@ -8389,6 +8406,29 @@ public final class MainActivity extends Activity {
     }
 
     /**
+     * Copy to…: an ordinary copy of a note, a folder with all in it, or a file, made where it was put down (decision 379), and
+     * that place opened. Into a folder kept outside, the next look writes it out there; it goes to whoever has the folder as
+     * anything new does.
+     */
+    private void doCopy(NoteStore.Branch copied,String destination,String into) {
+        final NoteStore.Branch.Kind kind=copied.kind;
+        background.submit(()->{
+            if(!NoteStore.home(destination)&&Boolean.FALSE.equals(store.mayWriteIn(NoteStore.Branch.Kind.COLLECTION,destination)))
+                throw new IllegalArgumentException(Say.t("This folder is read only here. Ask whoever shared it to let you write in it."));
+            String made=kind==NoteStore.Branch.Kind.PAGE?store.copyNote(copied.id,destination)
+                :kind==NoteStore.Branch.Kind.FILE?store.copyFile(copied.id,destination):store.copyFolder(copied.id,destination);
+            if(made==null)throw new IllegalArgumentException(Say.t("That is not here any more. Nothing was added."));
+            return made;
+        },made->{
+            carrying=null;
+            toast(NoteStore.home(destination)?Say.t("Copied to Home"):Say.t("Copied into {0}",into));
+            if(kind==NoteStore.Branch.Kind.PAGE)openBookOf(destination);else openCollection(destination);
+            if(kind==NoteStore.Branch.Kind.PAGE&&!NoteStore.home(destination))
+                network.submit(()->{Post.changed(this,store,keys(),NoteStore.Branch.Kind.PAGE,made);return null;},done->refreshOwed(),e->{});
+        },e->{carrying=null;alert(e instanceof IllegalArgumentException&&e.getMessage()!=null?e.getMessage():"Could not copy that. Nothing was changed.");browse();});
+    }
+
+    /**
      * One collection, from anywhere, with the trail above it filled in from where it really is, however deep; the top
      * level itself where that is what is named.
      */
@@ -8435,7 +8475,7 @@ public final class MainActivity extends Activity {
                 if(sent.failed>0){busyDone(job,null);tellUnsent(sent);}else busyDone(job,done);
             },e->{busyDone(job,null);tellUnsent(failedSend(e));});
         },e->{busyDone(job,null);alert(e instanceof IllegalStateException||e instanceof IllegalArgumentException
-            ?Say.t("{0} Nothing was changed.",e.getMessage()):"Could not save that. Nothing was changed.");});
+            ?Say.t("{0} Nothing was changed.",Say.t(e.getMessage())):"Could not save that. Nothing was changed.");});
     }
 
     /** A thing shared with a group at a level, or taken from it (GONE), from Who? or Who has access. */
@@ -8501,7 +8541,7 @@ public final class MainActivity extends Activity {
                     String kept=Parlons.address(input.getText().toString());
                     if(kept.isEmpty())throw new IllegalArgumentException("Paste your Parlons! address first.");
                     box[0].dismiss();saveMyParlons(kept);
-                } catch(IllegalArgumentException wrongly){wrong.setText(wrongly.getMessage());wrong.setVisibility(View.VISIBLE);}
+                } catch(IllegalArgumentException wrongly){wrong.setText(Say.t(wrongly.getMessage()));wrong.setVisibility(View.VISIBLE);}
             }));
             box[0].show();
             // Back from Parlons! with it copied: filled in then.
@@ -8627,7 +8667,7 @@ public final class MainActivity extends Activity {
                     String kept=Parlons.address(typed);
                     if(kept.isEmpty()&&who.parlons.isEmpty())throw new IllegalArgumentException("Paste their Parlons! address first.");
                     box[0].dismiss();saveParlons(who,kept,going.get(),after);
-                } catch(IllegalArgumentException wrongly){wrong.setText(wrongly.getMessage());wrong.setVisibility(View.VISIBLE);}
+                } catch(IllegalArgumentException wrongly){wrong.setText(Say.t(wrongly.getMessage()));wrong.setVisibility(View.VISIBLE);}
             }));
             box[0].show();
         },e->alert(READ_FAILED));
@@ -8647,7 +8687,7 @@ public final class MainActivity extends Activity {
             network.submit(()->Post.sendParlons(this,store,keys(),who.address,to,Post.here()),said->busyDone(job,said),
                 e->{busyDone(job,Post.owedAll(this,Later.Kind.PARLONS,who.address,to,Post.here()));});
         },e->{busyDone(job,null);alert(e instanceof IllegalStateException||e instanceof IllegalArgumentException
-            ?Say.t("{0} Nothing was changed.",e.getMessage()):"Could not save that. Nothing was changed.");});
+            ?Say.t("{0} Nothing was changed.",Say.t(e.getMessage())):"Could not save that. Nothing was changed.");});
     }
 
     // ---- pairing one device with another -----------------------------------------------------------------
@@ -8677,7 +8717,7 @@ public final class MainActivity extends Activity {
             if(((String)link).isEmpty()){alert("No address yet, so there is nothing to share. Wait until this phone is connected.");return;}
             Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT,Say.t("Connect with me on Mininotes"))
                 .putExtra(Intent.EXTRA_TEXT,Pairing.invite(yourName(),(String)link,DOWNLOAD));
-            started(Intent.createChooser(send,"Share my link"));
+            started(Intent.createChooser(send,Say.t("Share my link")));
         },e->alert(READ_FAILED)));
     }
 
@@ -8766,7 +8806,7 @@ public final class MainActivity extends Activity {
                 code.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 LinearLayout.LayoutParams place=new LinearLayout.LayoutParams(-1,-2);
                 place.gravity=Gravity.CENTER_HORIZONTAL;place.setMargins(0,dp(12),0,0);
-                code.setContentDescription("This device's code");
+                code.setContentDescription(Say.t("This device's code"));
                 body.addView(code,place);
             } catch(Exception e){/* a line that cannot be drawn is still a line you can copy */}
             AlertDialog.Builder box=new Box().setTitle(titled).setView(scrolling(body));
@@ -9009,7 +9049,7 @@ public final class MainActivity extends Activity {
             busySay(job,"Sending to my devices…");
             network.submit(()->Post.sendCalled(this,store,keys(),who.address,own,Post.here()),said->busyDone(job,said),
                 e->{busyDone(job,Post.owedAll(this,Later.Kind.CALLED,who.address,own,Post.here()));});
-        },e->{busyDone(job,null);alert(e instanceof IllegalStateException&&e.getMessage()!=null?Say.t("{0} Nothing was changed.",e.getMessage()):"Could not save that name. Nothing was changed.");});
+        },e->{busyDone(job,null);alert(e instanceof IllegalStateException&&e.getMessage()!=null?Say.t("{0} Nothing was changed.",Say.t(e.getMessage())):"Could not save that name. Nothing was changed.");});
     }
 
     /** The same for this phone: the name it shares stays what your devices are told, and the name we pick is the one shown here. */
@@ -9290,7 +9330,7 @@ public final class MainActivity extends Activity {
         line.setMinimumHeight(dp(44));
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.setBackgroundResource(touchFeedback());
-        line.setContentDescription(saying);
+        line.setContentDescription(Say.t(saying));
         return line;
     }
 
@@ -9677,12 +9717,12 @@ public final class MainActivity extends Activity {
         final int dotColour=standing==Update.Standing.UNKNOWN?0:Tint.of(standing==Update.Standing.BEHIND?3:4,darkPaper());
         if(newer.isEmpty()) {
             versionLine.setText(dotted("v"+version(),dotColour));versionLine.setTextColor(MUTED);
-            versionLine.setContentDescription("Mininotes v"+version()+(standing==Update.Standing.LATEST?", the newest there is":"")+". Tap to look for a newer version.");
+            versionLine.setContentDescription(Say.t(standing==Update.Standing.LATEST?"Mininotes v{0}, the newest there is. Tap to look for a newer version.":"Mininotes v{0}. Tap to look for a newer version.",version()));
             versionLine.setOnClickListener(v->checkForUpdate());
         } else {
             versionLine.setText(dotted(Say.t("v{0}  ·  Update to v{1}",version(),newer),dotColour));versionLine.setTextColor(ACCENT);
             versionLine.setTypeface(null,android.graphics.Typeface.BOLD);
-            versionLine.setContentDescription("Mininotes v"+newer+" is out. Tap to update.");
+            versionLine.setContentDescription(Say.t("Mininotes v{0} is out. Tap to update.",newer));
             versionLine.setOnClickListener(v->announce(newer));
         }
     }
@@ -10001,7 +10041,7 @@ public final class MainActivity extends Activity {
         body.addView(tapRow("Share the log",()->background.submit(()->{PhoneLog.keep(this);return null;},done->{
             Uri log=Lending.ofLog();
             Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM,log)
-                .putExtra(Intent.EXTRA_SUBJECT,"Mininotes log").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                .putExtra(Intent.EXTRA_SUBJECT,Say.t("Mininotes log")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             send.setClipData(android.content.ClipData.newRawUri("mininotes-log.txt",log));
             try{startActivity(Intent.createChooser(send,Say.t("Share the log")));}catch(Exception none){alert("Nothing on this phone can take the log.");}
         },e->alert("The log could not be read."))));
@@ -10241,7 +10281,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams place=new LinearLayout.LayoutParams(-1,-2);
         place.setMargins(0,dp(4),0,dp(4));
         one.setLayoutParams(place);
-        one.setContentDescription(Say.t(said)+(does==null||does.isEmpty()?"":". "+Say.t(does))+(on?" Chosen.":""));
+        one.setContentDescription(Say.t(does==null||does.isEmpty()?(on?"{0} Chosen.":"{0}"):on?"{0}. {1} Chosen.":"{0}. {1}",Say.t(said),Say.t(does)));
         one.setOnClickListener(v->{if(!on)pick.run();});
         return one;
     }
@@ -10402,7 +10442,7 @@ public final class MainActivity extends Activity {
             one.addView(words);
             one.addView(label(level.does(),QUIET,MUTED));
             one.setBackgroundResource(touchFeedback());
-            one.setContentDescription(level.words()+". "+level.does()+(level==now?" Chosen.":""));
+            one.setContentDescription(Say.t(level==now?"{0}. {1} Chosen.":"{0}. {1}",Say.t(level.words()),Say.t(level.does())));
             one.setOnClickListener(v->{down[0].dismiss();if(level!=now)picked.accept(level);});
             list.addView(one);
         }
@@ -10450,7 +10490,7 @@ public final class MainActivity extends Activity {
     private View roleShown(String who,String role,String does) {
         final View line=row(who,role,null);
         line.setBackgroundResource(touchFeedback());
-        line.setContentDescription(who+", "+role+". "+does);
+        line.setContentDescription(Say.t("{0}, {1}. {2}",who,Say.t(role),Say.t(does)));
         line.setOnClickListener(v->roleSays(((LinearLayout)line).getChildAt(((LinearLayout)line).getChildCount()-1),role,does));
         return line;
     }
@@ -10466,7 +10506,7 @@ public final class MainActivity extends Activity {
             code.setImageDrawable(drawn);
             code.setAdjustViewBounds(true);
             code.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            code.setContentDescription("This device's code");
+            code.setContentDescription(Say.t("This device's code"));
             return code;
         } catch(Exception e) {
             return label("The code could not be drawn. Copy the line instead.",READING,WARN);
@@ -10823,7 +10863,7 @@ public final class MainActivity extends Activity {
     View person(View line,final String name,final String address) {
         person(line,name);
         final View round=((LinearLayout)line).getChildAt(0);
-        round.setContentDescription("Colour of "+(name==null?"":name.trim()));
+        round.setContentDescription(Say.t("Colour of {0}",name==null?"":name.trim()));
         // In their colour, as their round under a note's title is: two people with the same initial are told apart by it.
         background.submit(()->{Writers.Palette now=store.palette();return now.colourOf(address==null?Writers.ME:store.writerOf(address));},
             colour->{wear(round,(Integer)colour);wearFace(round,address);},e->{});
@@ -10916,9 +10956,9 @@ public final class MainActivity extends Activity {
                 }
                 View dot=((FrameLayout)colours.getChildAt(colour)).getChildAt(0);
                 dot.setBackground(drawn);
-                String name=colour==Tint.NONE?(you?"Ink, no colour":"Their own colour, "+Tint.NAMES[own].toLowerCase(java.util.Locale.ROOT))
-                    :Tint.NAMES[colour];
-                colours.getChildAt(colour).setContentDescription(name+(colour==chosen[0]?", chosen":""));
+                String name=colour==Tint.NONE?(you?Say.t("Ink, no colour"):Say.t("Their own colour: {0}",Say.t(Tint.NAMES[own])))
+                    :Say.t(Tint.NAMES[colour]);
+                colours.getChildAt(colour).setContentDescription(Say.t(colour==chosen[0]?"{0}, chosen":"{0}",name));
             }
         };
         for(int colour=0;colour<Tint.count();colour++) {
@@ -11022,7 +11062,7 @@ public final class MainActivity extends Activity {
             int side=Math.min(dp(220),Math.round(getResources().getDisplayMetrics().widthPixels*0.6f));
             LinearLayout.LayoutParams place=new LinearLayout.LayoutParams(side,side);place.gravity=Gravity.CENTER_HORIZONTAL;place.setMargins(0,dp(8),0,dp(8));
             face.setOnClickListener(v->wholeFace(picture));
-            face.setContentDescription("Picture");
+            face.setContentDescription(Say.t("Picture"));
             into.addView(face,Math.min(at,into.getChildCount()),place);
             showingFace(new Object[]{face,address,into,at});
         },e->{});
@@ -11033,7 +11073,7 @@ public final class MainActivity extends Activity {
         android.app.Dialog over=new android.app.Dialog(this,android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         android.widget.ImageView shown=new android.widget.ImageView(this);
         shown.setImageBitmap(picture);shown.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);shown.setBackgroundColor(0xFF000000);
-        shown.setOnClickListener(v->over.dismiss());shown.setContentDescription("Picture. Tap to close.");
+        shown.setOnClickListener(v->over.dismiss());shown.setContentDescription(Say.t("Picture. Tap to close."));
         over.setContentView(shown);over.show();
     }
 
@@ -11164,7 +11204,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(-2,-2);right.gravity=Gravity.CENTER_VERTICAL;
         entry.addView(set,right);
         entry.setBackgroundResource(touchFeedback());
-        entry.setContentDescription(left+", "+shown+". "+(now==null?Sharing.REMOVED_HERE_DOES:now.does())+" Tap to change.");
+        entry.setContentDescription(Say.t("{0}, {1}. {2} Tap to change.",left,Say.t(shown),Say.t(now==null?Sharing.REMOVED_HERE_DOES:now.does())));
         // A role this phone may not give - an admin looking at somebody it made a reader, say - is still where the
         // list starts from: it is shown, ticked, above the ones that may be chosen. Removed here (decision 293) has none
         // ticked, and no Remove.
@@ -11217,7 +11257,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(-2,-2);right.gravity=Gravity.CENTER_VERTICAL;
         entry.addView(set,right);
         entry.setBackgroundResource(touchFeedback());
-        entry.setContentDescription(left+", "+shown+". Tap to change.");
+        entry.setContentDescription(Say.t("{0}, {1}. Tap to change.",left,Say.t(shown)));
         // What it says follows what was picked, where the box it is in is not drawn again for it.
         final int[] now={chosen};
         entry.setOnClickListener(v->{
@@ -11231,7 +11271,7 @@ public final class MainActivity extends Activity {
             }
             menu.setOnMenuItemClickListener(item->{
                 int at=item.getItemId();
-                if(at<choices.size()){now[0]=at;set.setText(choices.get(at)+"  ▾");entry.setContentDescription(left+", "+choices.get(at)+". Tap to change.");}
+                if(at<choices.size()){now[0]=at;set.setText(choices.get(at)+"  ▾");entry.setContentDescription(Say.t("{0}, {1}. Tap to change.",left,Say.t(choices.get(at))));}
                 picked.accept(at);return true;});
             menu.show();
         });
@@ -11373,7 +11413,7 @@ public final class MainActivity extends Activity {
                 final Runnable seen=()->background.submit(()->{markSeen(one);return null;},done->{
                     all.remove(one);body.removeView(row);if(all.isEmpty())body.addView(label("Nothing is new.",READING,MUTED));refresh();},e->{});
                 row.addView(tap("✕",Say.t("Mark as seen"),READING,MUTED,v->seen.run()));
-                row.setContentDescription(Say.t("Open")+" "+one.name);
+                row.setContentDescription(Say.t("Open {0}",one.name));
                 row.setOnClickListener(v->{if(shown[0]!=null)shown[0].dismiss();openNewThing(one);});
                 row.setOnLongClickListener(v->{
                     Sheet more=new Sheet();
@@ -11402,7 +11442,7 @@ public final class MainActivity extends Activity {
         ImageView mark=new ImageView(this);mark.setImageDrawable(drawn);
         LinearLayout.LayoutParams markAt=new LinearLayout.LayoutParams(side,side);markAt.setMarginStart(dp(12));
         row.addView(mark,markAt);
-        row.setContentDescription(one.name()+", "+one.state());
+        row.setContentDescription(Say.t("{0}, {1}",one.name(),Say.t(one.state())));
         return row;
     }
     /** No longer new: a file as opened, a note as seen. Blocking. */
@@ -11429,7 +11469,7 @@ public final class MainActivity extends Activity {
         ImageView mark=new ImageView(this);
         mark.setImageDrawable(drawn);mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
         GradientDrawable disc=new GradientDrawable();disc.setShape(GradientDrawable.OVAL);disc.setColor(PAPER);mark.setBackground(disc);
-        mark.setContentDescription(which.said("this phone"));
+        mark.setContentDescription(Say.t(which.said("this phone")));
         mark.setOnClickListener(v->{if(which==SyncMark.WAITING)whatWaits(place.kind,place.id,place.name);else syncNow(place.kind,place.id,place.name);});
         return mark;
     }
@@ -11564,7 +11604,7 @@ public final class MainActivity extends Activity {
                     busyDone(job,told?"Removed":Say.t("Removed. {0} is told when their phone is next open.",who));
                 },e->{busyDone(job,null);alert(Say.t("Removed here. {0} could not be told yet; this phone tells them again by itself.",who));});
             },
-            e->alert(e instanceof IllegalStateException?e.getMessage()+" Nothing was changed.":"Could not change that. Nothing was changed."));
+            e->alert(e instanceof IllegalStateException?Say.t("{0} Nothing was changed.",Say.t(e.getMessage())):"Could not change that. Nothing was changed."));
     }
 
     /** Pick a saved address, or type a new one — which is then saved for next time. */
@@ -11647,7 +11687,7 @@ public final class MainActivity extends Activity {
                 refresh();sharedWith(scope,target,name);
                 sendAfterSharing(scope,target);
             },
-            e->alert(e instanceof IllegalStateException?e.getMessage()+" Nothing was changed.":"Could not save that. Nothing was changed."));
+            e->alert(e instanceof IllegalStateException?Say.t("{0} Nothing was changed.",Say.t(e.getMessage())):"Could not save that. Nothing was changed."));
     }
 
     /**
@@ -12062,11 +12102,11 @@ public final class MainActivity extends Activity {
     private void askTransport(final View[] address,final String coreSaid) {
         if(transport==null)transport=new MaximaConnection(this);
         if(!transport.installed()) {
-            if(address[1]!=null&&coreSaid!=null)((TextView)address[1]).setText(coreSaid);
+            if(address[1]!=null&&coreSaid!=null)((TextView)address[1]).setText(Say.t(coreSaid));
             return;
         }
         transport.address(said->{keepMyAddress(said);ticked(address);toast("The Maxima app gave this device's address");},
-            why->{if(address[1]!=null)((TextView)address[1]).setText(why);});
+            why->{if(address[1]!=null)((TextView)address[1]).setText(Say.t(why));});
     }
 
     private void checkCore(){background.submit(()->{if(core==null)core=new CoreConnection(this);return null;},ready->core.check(this::alert),e->alert("Could not prepare the Core connection. Your notes are unaffected."));}
@@ -12412,7 +12452,7 @@ public final class MainActivity extends Activity {
             // How long each sound is, read from its own bytes, so the card says it before ▶ is pressed.
             java.util.Map<String,Long> lengths=new java.util.HashMap<>();
             for(NoteStore.Held file:held)if(Recording.audio(file.name,file.kind)&&file.bytes<=Attachment.LIMIT)try{
-                ByteArrayOutputStream all=new ByteArrayOutputStream();PhoneLock.copyOut(store.fileFor(file.id),all);lengths.put(file.id,Recording.millis(all.toByteArray()));
+                ByteArrayOutputStream all=new ByteArrayOutputStream();PhoneLock.copyOut(store,file.id,all);lengths.put(file.id,Recording.millis(all.toByteArray()));
             }catch(Exception unreadable){/* no length said */}
             // Which are stamped on Minima, and how far, for the mark on their cards (decision 224).
             java.util.Map<String,NoteStore.StampRow> stamped=new java.util.HashMap<>();
@@ -12542,7 +12582,7 @@ public final class MainActivity extends Activity {
     private android.graphics.Bitmap thumbnail(NoteStore.Held file) throws Exception {
         if(file.bytes>20L*1024*1024)return null;
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-        PhoneLock.copyOut(store.fileFor(file.id),bytes);
+        PhoneLock.copyOut(store,file.id,bytes);
         byte[] all=bytes.toByteArray();
         // A document: its first page, or its first words on a small page (decision 208).
         if(!picture(file))return page(all,file);
@@ -12632,7 +12672,7 @@ public final class MainActivity extends Activity {
             line.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));line.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(LINE));
             LinearLayout.LayoutParams thin=new LinearLayout.LayoutParams(-1,dp(4));thin.setMargins(0,dp(10),0,0);
             tile.addView(line,thin);
-            tile.setContentDescription("Play "+file.name);
+            tile.setContentDescription(Say.t("Play {0}",file.name));
             tile.setOnClickListener(v->togglePlay(file,words,line,length));
             play[0]=()->togglePlay(file,words,line,length);
             tile.setOnLongClickListener(v->{fileMenu(v,file,play[0]);return true;});
@@ -12657,24 +12697,26 @@ public final class MainActivity extends Activity {
         if(inText)words.addView(label("in the text",HEADING,MUTED));
         // Stamped on Minima: a small stamp before its name, saying how far, a tap on it opening the stamp's box (decision 224).
         if(stamp!=null) {
-            View mark=new View(this);mark.setBackground(IconFace.symbol(this,"stamp",ACCENT));mark.setContentDescription(Integritas.noteLine(stamp,false));
+            View mark=new View(this);mark.setBackground(IconFace.symbol(this,"stamp",ACCENT));mark.setContentDescription(Say.t(Integritas.noteLine(stamp,false)));
             mark.setOnClickListener(v->PhoneStamp.show(this,stamp.n()));
             LinearLayout.LayoutParams small=new LinearLayout.LayoutParams(dp(18),dp(18));small.setMargins(0,0,dp(6),0);
             foot.addView(mark,small);
         }
         foot.addView(words,new LinearLayout.LayoutParams(0,-2,1));
-        TextView cross=tap("\u00d7","Take "+file.name+" out",20,MUTED,v->askDropFile(file));
+        TextView cross=tap("\u00d7",Say.t("Take {0} out",file.name),20,MUTED,v->askDropFile(file));
         cross.setPadding(dp(8),0,dp(8),0);
         foot.addView(cross);
         chip.addView(foot,new LinearLayout.LayoutParams(dp(152),-2));
         LinearLayout.LayoutParams place=new LinearLayout.LayoutParams(-2,-2);
         place.setMargins(dp(4),dp(2),dp(4),dp(8));
         chip.setLayoutParams(place);
-        chip.setContentDescription("Open "+file.name+", "+Attachment.size(file.bytes)
-            +(stamp!=null?", "+Integritas.noteLine(stamp,false):"")
-            +(fromAbove?", kept with a folder it is in":"")
-            +(inText?", "+Say.t("in the text"):"")
-            +(going!=null&&!going.isEmpty()?", "+going.toLowerCase(java.util.Locale.ROOT):""));
+        // Its name and size, then each thing true of it, each a phrase of the lists of its own.
+        String spoken=Say.t("Open {0}, {1}",file.name,Attachment.size(file.bytes));
+        if(stamp!=null)spoken=Say.t("{0}, {1}",spoken,Say.t(Integritas.noteLine(stamp,false)));
+        if(fromAbove)spoken=Say.t("{0}, {1}",spoken,Say.t("kept with a folder it is in"));
+        if(inText)spoken=Say.t("{0}, {1}",spoken,Say.t("in the text"));
+        if(going!=null&&!going.isEmpty())spoken=Say.t("{0}, {1}",spoken,Say.t(going));
+        chip.setContentDescription(Say.t("{0}",spoken));
         chip.setOnClickListener(v->openFile(file));
         chip.setOnLongClickListener(v->{fileMenu(v,file,play[0]);return true;});
         return chip;
@@ -12980,7 +13022,7 @@ public final class MainActivity extends Activity {
                 if(made==null)throw new java.io.FileNotFoundException(one.name);
                 try(OutputStream out=resolver.openOutputStream(made,"w")) {
                     if(out==null)throw new IllegalStateException("No output stream");
-                    PhoneLock.copyOut(store.fileFor(one.id),out);
+                    PhoneLock.copyOut(store,one.id,out);
                 }
             }
             return called;
@@ -13055,7 +13097,7 @@ public final class MainActivity extends Activity {
             if(made==null)throw new IllegalStateException("Downloads refused the file");
             try(OutputStream out=resolver.openOutputStream(made,"w")) {
                 if(out==null)throw new IllegalStateException("No output stream");
-                PhoneLock.copyOut(store.fileFor(id),out);
+                PhoneLock.copyOut(store,id,out);
             } catch(Exception failed){resolver.delete(made,null,null);throw failed;}
             about.clear();about.put(android.provider.MediaStore.MediaColumns.IS_PENDING,0);
             resolver.update(made,about,null,null);
@@ -13278,7 +13320,7 @@ public final class MainActivity extends Activity {
         TextView what=line(detail,14,MUTED);what.setPadding(0,dp(3),0,0);text.addView(what);
         row.addView(text,new LinearLayout.LayoutParams(0,-2,1));
         TextView on=label("›",READING,MUTED);on.setPadding(dp(10),0,0,dp(2));row.addView(on);
-        row.setContentDescription(name+", "+detail);
+        row.setContentDescription(Say.t("{0}, {1}",name,Say.t(detail)));
         row.setOnClickListener(v->tapped.run());
         return row;
     }
@@ -13357,7 +13399,7 @@ public final class MainActivity extends Activity {
         background.submit(()->{
             try(OutputStream out=getContentResolver().openOutputStream(to,"wt")) {
                 if(out==null)throw new IllegalStateException("No output stream");
-                PhoneLock.copyOut(store.fileFor(file.id),out);
+                PhoneLock.copyOut(store,file.id,out);
             }
             return null;
         },done->toast("Copy saved"),e->alert("Could not save a copy of "+file.name+"."));
@@ -13418,6 +13460,8 @@ public final class MainActivity extends Activity {
             } else Shot.clear(this);
             return;
         }
+        // A folder picked for what is kept on this phone too (decision 379), whatever came back.
+        if(request>=PhoneMirror.KEEP_FILE&&request<=PhoneMirror.SYNC_FOLDER){if(mirror!=null)mirror.picked(request,result==RESULT_OK&&data!=null?data.getData():null);return;}
         // A file from the phone's storage to stamp, or picked again to verify (decision 230), whatever came back.
         if(request==PhoneStamp.PICK){PhoneStamp.picked(this,result==RESULT_OK&&data!=null?data.getData():null);return;}
         // A folder for the Backup page's backups (decision 329).
@@ -13573,7 +13617,7 @@ public final class MainActivity extends Activity {
                 // Read to the very end: a locked backup's last piece carries the check that it is whole.
                 byte[] rest=new byte[8192];while(in.read(rest)!=-1){/* drained */}
             }
-            if(opening[0]!=null){opening[0].join();if(failed[0]!=null)throw new IllegalArgumentException("That backup could not be opened: "+failed[0].getMessage());}
+            if(opening[0]!=null){opening[0].join();if(failed[0]!=null)throw new IllegalArgumentException(Say.t("That backup could not be opened: {0}",Say.t(String.valueOf(failed[0].getMessage()))));}
             if(text==null){if(staged!=null)staged.delete();throw new IllegalArgumentException("Choose the backup Mininotes made: that zip is not a Mininotes backup.");}
             int count;
             try{count=store.importBackup(text,replacing);}catch(Exception refused){if(staged!=null)staged.delete();throw refused;}
@@ -13591,7 +13635,7 @@ public final class MainActivity extends Activity {
     }
 
     // The process can be killed after these callbacks, so wait a bounded time for queued writes to land.
-    @Override protected void onPause(){if(lockedOut){super.onPause();return;}save();keepVersion();rememberWhere();background.flush(FLUSH_TIMEOUT);super.onPause();}
+    @Override protected void onPause(){if(lockedOut){super.onPause();return;}save();keepVersion();rememberWhere();if(mirror!=null)mirror.paused();background.flush(FLUSH_TIMEOUT);super.onPause();}
 
     /**
      * Where the app was when it was left: a note being written, or a level of the shelves and the way in to
@@ -13691,6 +13735,8 @@ public final class MainActivity extends Activity {
         lookForTroubles(true);
         // And what was saved in another app into a file lent by Open to edit is taken in.
         takeInEdits();
+        // And what changed in a folder kept on this phone, now and every few minutes while in front (decision 379).
+        if(mirror!=null)mirror.resumed();
     }
 
     // ---- shared with me for the first time: the pop-up, Accept and Refuse (decision 109) -----------------------------
@@ -13719,8 +13765,8 @@ public final class MainActivity extends Activity {
                 if(!known){waitingShown.add(one);if(!waitingFrom.contains(from.get(at)))waitingFrom.add(from.get(at));}}
             NoteStore.Branch first=waitingShown.get(0);
             String said=FirstShare.title(waitingFrom,waitingShown.size(),first.name)+"\n\n"+(waitingShown.size()==1
-                ?FirstShare.what(first.kind,levelIn(first.detail))+". It waits for you in Shared with me."
-                :"They wait for you in Shared with me, to accept or refuse.");
+                ?Say.t("{0}. It waits for you in Shared with me.",FirstShare.what(first.kind,levelIn(first.detail)))
+                :Say.t("They wait for you in Shared with me, to accept or refuse."));
             if(waitingBox!=null&&waitingBox.isShowing()){waitingBox.setMessage(said);return;}
             waitingBox=new Box().setTitle("Shared with you").setMessage(said)
                 .setPositiveButton(FirstShare.SEE_IT,(d,w)->seeSharedWithMe())
@@ -13780,7 +13826,7 @@ public final class MainActivity extends Activity {
     }
 
     void acceptWaiting(final NoteStore.Branch thing) {
-        final int job=busy("Accepting “"+thing.name+"”…");
+        final int job=busy(Say.t("Accepting “{0}”…",thing.name));
         background.submit(()->{store.acceptShared(thing.kind,thing.id);return store.acceptedWhere(thing.kind,thing.id);
         },where->{busyDone(job,FirstShare.accepted(thing.name,where));refresh();refreshOwed();askWhatIsOwed();
             // Accepted by hand: offered, once, that what they send comes in without asking (decision 269).
@@ -13801,14 +13847,14 @@ public final class MainActivity extends Activity {
         final android.widget.RadioButton quietly=new android.widget.RadioButton(this),tell=new android.widget.RadioButton(this);
         quietly.setId(View.generateViewId());tell.setId(View.generateViewId());
         final android.widget.EditText words=new android.widget.EditText(this);
-        words.setHint(FirstShare.WORDS_HINT);words.setEnabled(false);words.setTextColor(INK);words.setHintTextColor(MUTED);
+        words.setHint(Say.t(FirstShare.WORDS_HINT));words.setEnabled(false);words.setTextColor(INK);words.setHintTextColor(MUTED);
         words.setImeOptions(words.getImeOptions()|android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         words.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(Receipt.MOST_WORDS)});
         words.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         for(Object[] one:new Object[][]{{quietly,FirstShare.QUIETLY,FirstShare.QUIETLY_DOES},{tell,FirstShare.TELL,FirstShare.TELL_DOES}}) {
             android.widget.RadioButton pick=(android.widget.RadioButton)one[0];
-            pick.setText((String)one[1]);pick.setTextColor(INK);pick.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,READING*reading());
-            pick.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));pick.setContentDescription(one[1]+". "+one[2]);
+            pick.setText(Say.t((String)one[1]));pick.setTextColor(INK);pick.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,READING*reading());
+            pick.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));pick.setContentDescription(Say.t("{0}. {1}",Say.t((String)one[1]),Say.t((String)one[2])));
             choice.addView(pick);
             TextView does=label((String)one[2],QUIET,MUTED);does.setPadding(dp(32),0,0,dp(8));
             does.setOnClickListener(v->pick.setChecked(true));
@@ -14097,7 +14143,7 @@ public final class MainActivity extends Activity {
         face.setBackground(IconFace.glyph(this,PAPER,LINE,dp(1),words?"file-text":came.files.size()>1?"files":"image".equals(kindOf(came))?"image":"paperclip",INK));
         card.addView(face,new LinearLayout.LayoutParams(dp(52),dp(52)));
         LinearLayout said=column();said.setPadding(dp(14),0,0,0);
-        String what=came.what.isEmpty()?(words?"Some words":came.files.size()+" files"):came.what;
+        String what=came.what.isEmpty()?(words?Say.t("Some words"):Say.t("{0} files",came.files.size())):came.what;
         TextView top=label(what,READING,INK);top.setSingleLine(true);top.setEllipsize(TextUtils.TruncateAt.END);
         top.setTypeface(top.getTypeface(),android.graphics.Typeface.BOLD);
         said.addView(top);
@@ -14115,7 +14161,7 @@ public final class MainActivity extends Activity {
                 try(java.io.InputStream in=getContentResolver().openInputStream(one)){return android.graphics.BitmapFactory.decodeStream(in,null,small);}
             },picture->{if(picture!=null)face.setBackground(IconFace.picture(this,picture));},e->{/* its glyph stays */});
         }
-        card.setContentDescription(what+(under.isEmpty()?"":", "+under));
+        card.setContentDescription(Say.t(under.isEmpty()?"{0}":"{0}, {1}",Say.t(what),under));
         return card;
     }
     /** The kind of what came, by its first file: "image" for a picture, else empty. */
@@ -14143,7 +14189,7 @@ public final class MainActivity extends Activity {
         TextView on=label("›",READING,MUTED);on.setPadding(dp(4),0,0,dp(2));line.addView(on);
         line.setBackgroundResource(touchFeedback());
         line.setOnClickListener(v->go.run());
-        line.setContentDescription(does==null||does.isEmpty()?name:name+", "+does);
+        line.setContentDescription(Say.t(does==null||does.isEmpty()?"{0}":"{0}, {1}",Say.t(name),Say.t(does)));
         return line;
     }
 

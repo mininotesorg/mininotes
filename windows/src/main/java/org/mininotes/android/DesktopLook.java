@@ -120,7 +120,7 @@ final class DesktopLook {
         JPanel row=new JPanel(new FlowLayout(FlowLayout.LEFT,4,0));row.setOpaque(false);
         for(int c=0;c<Tint.count();c++) {
             int colour=c;
-            String name=c==Tint.NONE?(you?"Ink, no colour":"Their own colour, "+Tint.NAMES[own].toLowerCase(java.util.Locale.ROOT)):Tint.NAMES[c];
+            String name=c==Tint.NONE?(you?Say.t("Ink, no colour"):Say.t("Their own colour: {0}",Say.t(Tint.NAMES[own]))):Say.t(Tint.NAMES[c]);
             JLabel round=new JLabel(new Icon(){
                 public int getIconWidth(){return 24;}public int getIconHeight(){return 24;}
                 public void paintIcon(Component on,Graphics g0,int x,int y) {
@@ -154,7 +154,7 @@ final class DesktopLook {
         JComponent strength=strength(()->at[0],tone,setTone);
         Runnable mark=()->{
             if(Tint.known(at[0]))menu.setIcon(swatch(at[0],14,false));else DesktopMenus.symbol(menu,"Colour");
-            for(int c=0;c<lines.length;c++){boolean chosen=c==at[0];lines[c].setIcon(swatch(c,18,chosen));lines[c].getAccessibleContext().setAccessibleName(Tint.NAMES[c]+(chosen?", chosen":""));}
+            for(int c=0;c<lines.length;c++){boolean chosen=c==at[0];lines[c].setIcon(swatch(c,18,chosen));lines[c].getAccessibleContext().setAccessibleName(chosen?Say.t("{0}, chosen",Say.t(Tint.NAMES[c])):Say.t(Tint.NAMES[c]));}
             strength.repaint();
         };
         for(int c=0;c<Tint.count();c++) {
@@ -214,7 +214,7 @@ final class DesktopLook {
         private int step(){return Tint.TONES.length;}
         private void take(int x){int w=Math.max(1,getWidth()-getHeight());go(Math.round((x-getHeight()/2f)*(step()-1)/(float)w));}
         private void go(int to){to=Math.max(0,Math.min(step()-1,to));if(to==tone.getAsInt())return;setTone.accept(to);said();repaint();}
-        private void said(){getAccessibleContext().setAccessibleName("Colour strength, "+(tone.getAsInt()+1)+" of "+step()+". Pastel at the left, the colour itself at the right.");setToolTipText(Say.t("Colour strength {0} of {1}",tone.getAsInt()+1,step()));}
+        private void said(){getAccessibleContext().setAccessibleName(Say.t("Colour strength {0} of {1}. Pastel at the left, the colour itself at the right.",tone.getAsInt()+1,step()));setToolTipText(Say.t("Colour strength {0} of {1}",tone.getAsInt()+1,step()));}
         private Color at(int t){int colour=this.colour.getAsInt();return Tint.known(colour)?new Color(Tint.over(colour,DesktopUi.CARD.getRGB(),Tint.weigh(0.22f,t,0.92f),false)):DesktopUi.mix(DesktopUi.CARD,Desktop.INK,0.06f+0.5f*t/(step()-1));}
         @Override protected void paintComponent(Graphics g0) {
             Graphics2D g=(Graphics2D)g0.create();g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);

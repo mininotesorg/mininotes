@@ -198,8 +198,8 @@ final class DesktopMark implements Icon {
         // Room on the right, so the rounds on a line stand apart.
         round.setBorder(BorderFactory.createEmptyBorder(0,0,0,4));
         round.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        round.getAccessibleContext().setAccessibleName(who.linked()?who.called()+": "+who.standing()
-            :who.notLinked(Post.here()));
+        round.getAccessibleContext().setAccessibleName(who.linked()?Say.t("{0}: {1}",who.called(),Say.t(who.standing()))
+            :Say.t(who.notLinked(Post.here())));
         round.addMouseListener(new java.awt.event.MouseAdapter(){
             @Override public void mouseClicked(java.awt.event.MouseEvent e){
                 if(!SwingUtilities.isLeftMouseButton(e))return;
@@ -252,7 +252,7 @@ final class DesktopMark implements Icon {
         DesktopUi.add(words,name);DesktopUi.gap(words,4);DesktopUi.add(words,DesktopUi.note(who.standing(),260,DesktopUi.QUIET,DesktopUi.BODY.deriveFont(13f)));
         if(more!=null){DesktopUi.gap(words,10);DesktopUi.add(words,more);}
         JPopupMenu box=new JPopupMenu();box.setBackground(DesktopUi.CARD);box.add(words);
-        box.getAccessibleContext().setAccessibleName(who.called()+": "+who.standing());
+        box.getAccessibleContext().setAccessibleName(Say.t("{0}: {1}",who.called(),Say.t(who.standing())));
         return box;
     }
 
@@ -348,7 +348,7 @@ final class DesktopMark implements Icon {
             DesktopUi.add(words,DesktopUi.note(one.linked()?one.standing():one.notLinked(Post.here()),300,DesktopUi.QUIET,DesktopUi.BODY.deriveFont(12f)));
             row.add(words,BorderLayout.CENTER);
             row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            row.getAccessibleContext().setAccessibleName(one.linked()?one.called()+": "+one.standing():one.notLinked(Post.here()));
+            row.getAccessibleContext().setAccessibleName(one.linked()?Say.t("{0}: {1}",one.called(),Say.t(one.standing())):Say.t(one.notLinked(Post.here())));
             row.addMouseListener(new java.awt.event.MouseAdapter(){
                 @Override public void mouseEntered(java.awt.event.MouseEvent e){row.setBackground(DesktopUi.mix(DesktopUi.CARD,DesktopUi.INK,0.06f));}
                 @Override public void mouseExited(java.awt.event.MouseEvent e){row.setBackground(DesktopUi.CARD);}

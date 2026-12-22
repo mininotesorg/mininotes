@@ -607,6 +607,280 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
     File shed() { File shed=new File(where.getFilesDir(),"files"); if(!shed.isDirectory())shed.mkdirs(); return shed; }
     File fileFor(String id) { return new File(shed(),id); }
 
+    // ---- where a file's bytes are: one copy only (decision 380e) ---------------------------------------------------------
+
+    /**
+     * The mirror of folders kept outside, set by the app that keeps them when it makes it (the PC's DesktopOnDisk): how a file
+     * whose one copy is outside is reached. Null where nothing is kept outside.
+     */
+    volatile FolderMirror mirror;
+
+    /**
+     * Where a file's bytes are: {@code inside}, the app's own folder; or, for a file of a folder kept outside whose one copy is
+     * there, {@code outside}, its place, with {@code why} it cannot be read now ("" while it can; else FolderMirror's DRIVE
+     * or GONE).
+     */
+    record Where(File inside,String outside,String why) {
+        boolean isOutside(){return outside!=null;}
+    }
+
+    /**
+     * The one answer to "where are this file's bytes" (the owner, 2026-12-22: "in the app we just have a representation of the
+     * element in the folder"). Everything that reads a file's bytes asks it: open, send, share, Copy, Save, pictures, stamps,
+     * the backup. A copy in the app is read where there is one (a file of the app's own, one in the bin, one kept outside
+     * before one copy was the rule); else the file outside, where a folder kept there holds it.
+     */
+    Where bytesAt(String id) {
+        File in=fileFor(id);
+        FolderMirror m=mirror;
+        if(in.isFile()||m==null)return new Where(in,null,"");
+        String out=m.outsidePlace(id);
+        return out==null?new Where(in,null,""):new Where(in,out,m.reach(out));
+    }
+
+    /** A file's own bytes where its one copy is outside, as they stream; refused in plain words where they cannot be read. */
+    java.io.InputStream openOutside(Where at) throws java.io.IOException {
+        FolderMirror m=mirror;
+        if(m==null||!at.isOutside())throw new java.io.FileNotFoundException(at.inside().getName());
+        return m.openOutside(at.outside());
+    }
+    /** The same, written out whole. */
+    void copyOutside(Where at,java.io.OutputStream out) throws java.io.IOException {
+        try(java.io.InputStream in=openOutside(at)){byte[] piece=new byte[65536];int n;while((n=in.read(piece))!=-1)out.write(piece,0,n);}
+    }
+
+    /**
+     * A file put into a folder kept outside, taken in as a row only (decision 380e): its name, kind and size; its bytes stay
+     * where they are, its one copy, and the mirror keeps its time and SHA-256. Never a picture made smaller: there is nothing
+     * here to make smaller, and the two must stay the same file.
+     */
+    Held addFileOutside(String collection,String name,String kind,long size) {
+        Held opened=opening(Branch.Kind.COLLECTION,collection,name,kind,size);
+        Held kept=new Held(opened.id,collection,opened.name,opened.kind,Math.max(0,size),opened.added,Branch.Kind.COLLECTION);
+        keep(kept);
+        return kept;
+    }
+
+    /**
+     * A file's bytes laid in the app's own folder, exact, sealed while the notebook has a lock: a file whose one copy was
+     * outside, moved into the bin or kept inside only. In place of nothing, in one step.
+     */
+    void keepInside(String id,java.io.InputStream in) throws java.io.IOException {
+        File part=new File(shed(),id+".in");
+        copyIn(in,part);
+        try{java.nio.file.Files.move(part.toPath(),fileFor(id).toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
+        finally{part.delete();}
+    }
+
+    /**
+     * A file whose one copy is outside changed there: a new version, as replaceFile makes one, its bytes left where they are.
+     * Its size and revision move on, and it goes up again from the file outside.
+     */
+    void changedOutside(String id,long size) {
+        Held file=file(id);
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try {
+            db.execSQL("UPDATE files SET bytes=?,replaced=MAX(?,replaced+1),revision=revision+1,changed=revision+1 WHERE id=?",
+                new Object[]{Math.max(0,size),System.currentTimeMillis(),id});
+            db.delete("published","id=?",new String[]{id});
+            db.delete("reached","id=?",new String[]{id});
+            if(file!=null&&shelf(file.held)&&!home(file.note))touched(db,file.note);
+            db.setTransactionSuccessful();
+        } finally {db.endTransaction();}
+    }
+
+    /** Whether a file is in the bin here, not only archived. */
+    boolean fileInBin(String id) {
+        try(Cursor c=getReadableDatabase().query("files",new String[]{"away"},"id=? AND gone=0",new String[]{id},null,null,null,"1")) {
+            return c.moveToFirst()&&c.getInt(0)==2;
+        }
+    }
+
+    // ---- a folder kept outside on several of the owner's devices (decisions 379, 380) -------------------------------------
+
+    /** Told when what the mirrors card says changes here, so it goes to the owner's other devices now. Set by the app. */
+    volatile Runnable mirrorsOut;
+    private void mirrorsOut(){Runnable told=mirrorsOut;if(told!=null)told.run();}
+
+    /**
+     * A note or a folder inside a folder kept outside put in the bin here, or put back (the owner, 2026-12-22, answer a:
+     * "deleted on one side, deleted in the mirrors"): kept with when it was decided, for the card. The same word said again
+     * keeps the time it was first decided, so a card coming back never makes it newer; a put back of something never binned
+     * through a mirror says nothing.
+     */
+    void mirrorBin(String kind,String id,boolean binned) {
+        if(id==null)return;
+        long had=-1;boolean wasBinned=false;
+        try(Cursor c=getReadableDatabase().query("mirrorbin",new String[]{"binned","at"},"id=?",new String[]{id},null,null,null,"1")) {
+            if(c.moveToFirst()){wasBinned=c.getInt(0)==1;had=c.getLong(1);}
+        }
+        if(had>=0&&wasBinned==binned||had<0&&!binned)return;
+        // Later than the word before it, whatever this device's clock says.
+        long at=Math.max(System.currentTimeMillis(),had+1);
+        getWritableDatabase().execSQL("INSERT OR REPLACE INTO mirrorbin(id,kind,binned,at) VALUES(?,?,?,?)",new Object[]{id,kind,binned?1:0,at});
+        mirrorsOut();
+    }
+
+    /** How long a bin's word is said on the card: long past any device's absence, short of a card that only grows. */
+    static final long MIRROR_BIN_KEPT=60L*24*3600_000L;
+
+    /** The card as it is here now: the folders this device keeps outside, and the bin's words of the last two months. */
+    MirrorCard.Card mirrorCard() {
+        List<MirrorCard.Kept> kept=new ArrayList<>();List<MirrorCard.Bin> bins=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,line FROM mirrorelse WHERE address='' AND id<>'' ORDER BY id",null)) {
+            while(c.moveToNext())kept.add(new MirrorCard.Kept(c.getString(0),c.getString(1)));
+        }
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT kind,id,binned,at FROM mirrorbin WHERE at>? ORDER BY at DESC LIMIT "+MirrorCard.BINS_MOST,
+                new String[]{String.valueOf(System.currentTimeMillis()-MIRROR_BIN_KEPT)})) {
+            while(c.moveToNext())bins.add(new MirrorCard.Bin(c.getString(0),c.getString(1),c.getInt(2)==1,c.getLong(3)));
+        }
+        return new MirrorCard.Card(kept,bins);
+    }
+
+    /** Whether this device ever kept a folder outside: then a card saying it keeps none any more is still worth sending. */
+    boolean keptOutsideOnce() {
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT id FROM mirrorelse WHERE address='' LIMIT 1",null)){return c.moveToFirst();}
+    }
+
+    /**
+     * The folders this device keeps outside, by id, with where each is said for its owner: kept for the card, which goes again
+     * only where this changed. A line with no id marks that this device has kept one once.
+     */
+    void keptHere(Map<String,String> lines) {
+        Map<String,String> had=new HashMap<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,line FROM mirrorelse WHERE address='' AND id<>''",null)) {
+            while(c.moveToNext())had.put(c.getString(0),c.getString(1));
+        }
+        if(had.equals(lines)&&(!lines.isEmpty()||keptOutsideOnce()))return;
+        if(lines.isEmpty()&&!keptOutsideOnce())return;
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try {
+            db.execSQL("DELETE FROM mirrorelse WHERE address=''",new Object[]{});
+            db.execSQL("INSERT OR REPLACE INTO mirrorelse(id,address,line) VALUES('','','')",new Object[]{});
+            for(Map.Entry<String,String> one:lines.entrySet())
+                db.execSQL("INSERT OR REPLACE INTO mirrorelse(id,address,line) VALUES(?,'',?)",new Object[]{one.getKey(),one.getValue()});
+            db.setTransactionSuccessful();
+        } finally{db.endTransaction();}
+        mirrorsOut();
+    }
+
+    /**
+     * Where the owner's other devices keep folders outside, by the folder's id here: {device's name, the line it said}. Only
+     * devices still marked as the owner's.
+     */
+    Map<String,List<String[]>> keptElsewhere() {
+        Map<String,List<String[]>> out=new HashMap<>();
+        List<String[]> rows=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,address,line FROM mirrorelse WHERE address<>'' AND id<>'' ORDER BY address",null)) {
+            while(c.moveToNext())rows.add(new String[]{c.getString(0),c.getString(1),c.getString(2)});
+        }
+        for(String[] row:rows) {
+            Contact who=address(row[1]);
+            if(who!=null&&who.mine)out.computeIfAbsent(row[0],k->new ArrayList<>()).add(new String[]{who.name,row[2]});
+        }
+        return out;
+    }
+
+    /**
+     * A mirrors card from another device of the owner's (see {@link MirrorCard}): where it keeps folders outside now, all of
+     * it, in place of what it said before; and each bin's word newer than the one known here done here too, a note or a
+     * folder put in the bin or put back, so the folders kept outside here follow at the next look. How many were done.
+     */
+    int mirrorCardArrived(String from,MirrorCard.Card card) {
+        if(from==null||card==null)return 0;
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try {
+            db.execSQL("DELETE FROM mirrorelse WHERE address=?",new Object[]{from});
+            for(MirrorCard.Kept k:card.kept()) {
+                String here=thingHere(from,k.id());
+                if(here!=null)db.execSQL("INSERT OR REPLACE INTO mirrorelse(id,address,line) VALUES(?,?,?)",new Object[]{here,from,k.line()});
+            }
+            db.setTransactionSuccessful();
+        } finally{db.endTransaction();}
+        int done=0;
+        for(MirrorCard.Bin b:card.bins()) {
+            boolean note=MirrorCard.NOTE.equals(b.kind()),file=MirrorCard.FILE.equals(b.kind());
+            // A note and a file have one id everywhere; a folder is named by the id it has there.
+            String here=note?(ids(getReadableDatabase(),"SELECT id FROM notes WHERE id=?",b.id()).isEmpty()?null:b.id())
+                :file?(ids(getReadableDatabase(),"SELECT id FROM files WHERE id=? AND gone=0",b.id()).isEmpty()?null:b.id()):thingHere(from,b.id());
+            if(here==null)continue;
+            long had=-1;
+            try(Cursor c=getReadableDatabase().query("mirrorbin",new String[]{"at"},"id=?",new String[]{here},null,null,null,"1")){if(c.moveToFirst())had=c.getLong(0);}
+            if(had>=b.at())continue;
+            Branch.Kind kind=note?Branch.Kind.PAGE:file?Branch.Kind.FILE:Branch.Kind.COLLECTION;
+            boolean now=!ids(getReadableDatabase(),note?"SELECT id FROM notes WHERE id=? AND deleted=1":file?"SELECT id FROM files WHERE id=? AND away=2"
+                :"SELECT id FROM things WHERE id=? AND binned=1",here).isEmpty();
+            getWritableDatabase().execSQL("INSERT OR REPLACE INTO mirrorbin(id,kind,binned,at) VALUES(?,?,?,?)",new Object[]{here,b.kind(),b.binned()?1:0,b.at()});
+            if(b.binned()&&!now){putAway(kind,here,true,true);done++;}
+            else if(!b.binned()&&now) {
+                restore(kind,here);done++;
+                // Its bytes in this device's bin: a new version of it from here, so a device whose bytes went with the file
+                // deleted in its folder has them again (decision 380e: "Put back fetches them from a device whose bin still
+                // holds them").
+                Held back=file?file(here):null;
+                if(back!=null&&fileFor(here).isFile())changedOutside(here,back.bytes);
+            }
+        }
+        return done;
+    }
+
+    /** A folder another device of the owner's names by its own id, as it is here: from its id there, or one of this device's. */
+    private String thingHere(String from,String theirs) {
+        String made=shelfId(from,theirs);
+        if(!made.isEmpty()&&!ids(getReadableDatabase(),"SELECT id FROM things WHERE id=?",made).isEmpty())return made;
+        return ids(getReadableDatabase(),"SELECT id FROM things WHERE id=?",theirs).isEmpty()?null:theirs;
+    }
+
+    /** Whether a folder is in the bin here, itself, not what holds it. */
+    boolean thingBinned(String id) {
+        try(Cursor c=getReadableDatabase().query("things",new String[]{"binned"},"id=?",new String[]{id},null,null,null,"1")){return c.moveToFirst()&&c.getInt(0)==1;}
+    }
+
+    /** Whether a folder's deletion here may go to the others: one this device may only read never deletes theirs. */
+    boolean mayBinFolder(String id) {
+        try(Cursor c=getReadableDatabase().query("things",new String[]{"theirs"},"id=?",new String[]{id},null,null,null,"1")) {
+            if(!c.moveToFirst())return false;
+            if(c.getInt(0)==0)return true;
+        }
+        Sharing.Level mine=myLevel(Sharing.Scope.THING,id);
+        return mine==null||mine.writes();
+    }
+
+    /**
+     * Where a version that came from another device waits, for a file whose one copy is outside (decision 380e): until the
+     * file outside can be written, or, changed there too, until the owner says which to keep. Sealed as kept files are, and
+     * beside it what it came with, so taking it is what taking it at once would have been.
+     */
+    File holding(){File room=new File(where.getFilesDir(),"holding");if(!room.isDirectory())room.mkdirs();return room;}
+    File holdingFor(String id){return new File(holding(),id);}
+    private File holdingWhat(String id){return new File(holding(),id+".json");}
+
+    /** The waiting version's own bytes, opened and unpacked. */
+    byte[] waitingBytes(String id) throws java.io.IOException {
+        File waits=holdingFor(id);
+        return Shrink.plain(opened(waits,waits.length()));
+    }
+
+    /** The waiting version written over the file outside: now taken as it would have been on arriving, and let go here. */
+    void waitingWritten(String id,long bytes) {
+        File what=holdingWhat(id);
+        try {
+            JSONObject came=new JSONObject(new String(java.nio.file.Files.readAllBytes(what.toPath()),java.nio.charset.StandardCharsets.UTF_8));
+            SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+            try {
+                versionTaken(db,id,bytes,came.optString("kind"),came.optLong("replaces"),came.optString("manifest"),came.optString("origin"));
+                db.setTransactionSuccessful();
+            } finally {db.endTransaction();}
+        } catch(Exception unread) {
+            // What it came with is not to be read: still a new version, which goes up again from here.
+            changedOutside(id,bytes);
+        }
+        dropWaiting(id);
+    }
+
+    /** The waiting version let go: the owner kept the file outside, or it is written. */
+    void dropWaiting(String id){holdingFor(id).delete();holdingWhat(id).delete();}
+
     /**
      * Where a backup is unpacked, which is never the shed itself. A backup carries the ids it was written
      * with, and importing one into the pad it came from would otherwise land on the files already here —
@@ -696,6 +970,54 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
             if(tab!=null&&!tab.isEmpty())tabFile(twin.id,tab);
         }
         return copy.id;
+    }
+
+    /**
+     * Copy to…: a file copied into a folder, or onto Home (decision 379: "Copy to… takes a note or file out to anywhere else
+     * in Mininotes, where it is an ordinary copy"): a new file of its own with the same name and bytes, read wherever its one
+     * copy is (outside included). Into a folder kept outside, the next look writes it out there as anything new is.
+     *
+     * @return the new file's id, or null where the file is no longer here
+     */
+    String copyFile(String id,String folder) throws java.io.IOException {
+        Held from=file(id);
+        if(from==null)return null;
+        byte[] bytes=bytesOf(from);
+        Held made=addFileExact(home(folder)?Things.HOME:folder,from.name,from.kind,new java.io.ByteArrayInputStream(bytes));
+        return made==null?null:made.id;
+    }
+
+    /**
+     * Copy to…: a folder copied into another, or onto Home, with everything in it, however deep: its notes as copyNote copies
+     * one, its files as copyFile does, its folders the same way. What is in the bin or the archive stays behind. Never into
+     * itself or anything inside it.
+     *
+     * @return the new folder's id, or null where the folder is no longer here
+     */
+    String copyFolder(String id,String into) throws java.io.IOException {
+        String name=nameOf(id,true);
+        if(name.isEmpty())return null;
+        String target=home(into)?Things.HOME:into;
+        for(String at=target;!home(at)&&!at.isEmpty();at=collectionOfBook(at))
+            if(at.equals(id))throw new IllegalArgumentException("A folder cannot go inside itself, or inside anything it holds.");
+        return copyFolderIn(id,name,target,0);
+    }
+    private String copyFolderIn(String id,String name,String into,int depth) throws java.io.IOException {
+        Shelf made=addCollectionIn(into,name);
+        if(depth>Things.DEEPEST)return made.id;
+        List<String> notes=new ArrayList<>(),folders=new ArrayList<>();List<String> names=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT id FROM notes WHERE book=? AND deleted=0 AND archived=0 AND accepted=1 ORDER BY place",new String[]{id})) {
+            while(c.moveToNext())notes.add(c.getString(0));
+        }
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,name FROM things WHERE parent=? AND binned=0 AND archived=0 AND accepted=1 ORDER BY ordinal",new String[]{id})) {
+            while(c.moveToNext()){folders.add(c.getString(0));names.add(c.getString(1));}
+        }
+        for(String note:notes)copyNote(note,made.id);
+        for(Held one:notAway(filesOf(Branch.Kind.COLLECTION,id)))
+            // A file not fetched here yet, or whose folder outside is not connected, is left out rather than stop the rest.
+            try{copyFile(one.id,made.id);}catch(java.io.IOException notHere){android.util.Log.i("Mininotes/Store","a file left out of a copy: "+notHere.getMessage());}
+        for(int at=0;at<folders.size();at++)copyFolderIn(folders.get(at),names.get(at),made.id,depth+1);
+        return made.id;
     }
 
     /** One file's tab, empty for the first tab. */
@@ -817,7 +1139,9 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
     /** Everything the pad is holding in files, so it can say so before it fills the phone. */
     long weight() {
         // A received file on Home is counted once: as a file there, not again as the sending it came in.
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT COALESCE(SUM(bytes),0)+(SELECT COALESCE(SUM(bytes),0) FROM transferred WHERE here=1 AND moved=0) FROM files",null)) {
+        // Nor a file whose one copy is outside, in a folder kept there (decision 380e): it takes no room here.
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT COALESCE(SUM(bytes),0)+(SELECT COALESCE(SUM(bytes),0) FROM transferred WHERE here=1 AND moved=0) FROM files"
+                +" WHERE id NOT IN (SELECT id FROM ondisk WHERE kind='file' AND under<>'' AND lost NOT IN ('out','off','bin'))",null)) {
             return c.moveToFirst()?c.getLong(0):0;
         }
     }
@@ -1005,6 +1329,10 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
                 Held was=null;
                 try(Cursor c=db.query("files",FILE_ROW,"id=? AND note=?",new String[]{id,note},null,null,null,"1")){if(c.moveToFirst())was=held(c);}
                 if(!ids(db,"SELECT id FROM files WHERE id=? AND away=2",id).isEmpty())continue;
+                // One copy in a folder kept outside here, taken out by another device of the owner's: its bin and Put back go on
+                // the mirrors card instead, newest word winning, so its bytes go into this device's bin before the file outside
+                // goes, and a put back anywhere writes it again everywhere (the owner, 2026-12-22, answer a). Never let go here.
+                if(mirroredFile(db,id)&&mineDevice(from,""))continue;
                 db.delete("files","id=?",new String[]{id});db.delete("reached","id=?",new String[]{id});
                 ContentValues v=new ContentValues();
                 v.put("id",id);v.put("note",note);v.put("origin",from);v.put("name",was==null?"":was.name);v.put("kind",was==null?"":was.kind);
@@ -1035,6 +1363,11 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
         } finally {db.endTransaction();}
         if(!drop.isEmpty())sweep();
         return fetch;
+    }
+
+    /** Whether a file's one copy is in a folder kept outside on this device: its row points at the file there. */
+    private static boolean mirroredFile(SQLiteDatabase db,String id) {
+        return !ids(db,"SELECT id FROM ondisk WHERE id=? AND kind='file' AND under<>''",id).isEmpty();
     }
 
     private static Set<String> ids(SQLiteDatabase db,String sql,String... args) {
@@ -1277,20 +1610,19 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
      * @return whether it took the old one's place
      */
     private boolean versionArrived(Incoming one,File part,long replaces,long bytes) throws java.io.IOException {
-        boolean wanted=false;
+        boolean wanted=false,held=false;
         SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
         try {
             try(Cursor c=db.query("files",new String[]{"replaced"},"id=? AND gone=0",new String[]{one.id},null,null,null,"1")){wanted=c.moveToFirst()&&c.getLong(0)<replaces;}
-            if(wanted) {
+            if(wanted&&bytesAt(one.id).isOutside()) {
+                // Its one copy is outside (decision 380e): the version waits in the holding folder, and the mirror writes it
+                // over the file outside at its next look, or asks which to keep where that file changed too. Nothing is
+                // taken until then, so nothing here says a version whose bytes are not where they are read from.
+                waitFor(one,part,replaces);
+                wanted=false;held=true;
+            } else if(wanted) {
                 java.nio.file.Files.move(part.toPath(),fileFor(one.id).toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                db.execSQL("UPDATE files SET bytes=?,kind=?,replaced=?,revision=revision+1,fresh=1 WHERE id=?",
-                    new Object[]{bytes,Attachment.kind(one.kind),replaces,one.id});
-                ContentValues up=new ContentValues();up.put("id",one.id);up.put("manifest",one.manifest);up.put("at",System.currentTimeMillis());
-                db.insertWithOnConflict("published",null,up,SQLiteDatabase.CONFLICT_REPLACE);
-                // Nobody is known to have this version but whoever it came from.
-                db.delete("reached","id=?",new String[]{one.id});
-                ContentValues has=new ContentValues();has.put("id",one.id);has.put("address",one.origin);has.put("has",1);has.put("at",System.currentTimeMillis());
-                db.insertWithOnConflict("reached",null,has,SQLiteDatabase.CONFLICT_REPLACE);
+                versionTaken(db,one.id,bytes,one.kind,replaces,one.manifest,one.origin);
             }
             db.delete("incoming","id=? AND declined=0",new String[]{one.id});
             db.setTransactionSuccessful();
@@ -1298,7 +1630,36 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
             db.endTransaction();
             if(!wanted)part.delete();
         }
-        return wanted;
+        return wanted||held;
+    }
+
+    /** A version taken: what it is now, from where, and that nobody but whoever it came from is known to have it. */
+    private void versionTaken(SQLiteDatabase db,String id,long bytes,String kind,long replaces,String manifest,String origin) {
+        db.execSQL("UPDATE files SET bytes=?,kind=?,replaced=MAX(?,replaced),revision=revision+1,fresh=1 WHERE id=?",
+            new Object[]{bytes,Attachment.kind(kind),replaces,id});
+        ContentValues up=new ContentValues();up.put("id",id);up.put("manifest",manifest);up.put("at",System.currentTimeMillis());
+        db.insertWithOnConflict("published",null,up,SQLiteDatabase.CONFLICT_REPLACE);
+        // Nobody is known to have this version but whoever it came from.
+        db.delete("reached","id=?",new String[]{id});
+        ContentValues has=new ContentValues();has.put("id",id);has.put("address",origin);has.put("has",1);has.put("at",System.currentTimeMillis());
+        db.insertWithOnConflict("reached",null,has,SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    /**
+     * A version put in the holding folder, with what it came with; a newer one waiting already is kept, an older one replaced.
+     */
+    private void waitFor(Incoming one,File part,long replaces) throws java.io.IOException {
+        File what=holdingWhat(one.id);
+        if(what.isFile())try {
+            long waiting=new JSONObject(new String(java.nio.file.Files.readAllBytes(what.toPath()),java.nio.charset.StandardCharsets.UTF_8)).optLong("replaces");
+            if(waiting>=replaces){part.delete();return;}
+        } catch(JSONException unread){/* replaced by this one */}
+        java.nio.file.Files.move(part.toPath(),holdingFor(one.id).toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        try {
+            String came=new JSONObject().put("kind",one.kind==null?"":one.kind).put("replaces",replaces)
+                .put("manifest",one.manifest==null?"":one.manifest).put("origin",one.origin==null?"":one.origin).toString();
+            java.nio.file.Files.write(what.toPath(),came.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch(JSONException none){throw new java.io.IOException(none);}
     }
 
     /** What is said where a file may only be read here and somebody tries to change it. */
@@ -1354,6 +1715,7 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
     long replaceFile(String id,String kind,java.io.InputStream in,boolean exact) throws java.io.IOException {
         if(!mayChangeFile(id))throw new IllegalStateException(FILE_READ_ONLY);
         Held file=file(id);
+        if(file!=null&&bytesAt(id).isOutside())return replaceOutside(file,kind,in);
         File part=new File(shed(),id+".new");
         long size=copyIn(in,part);
         // A new version is added as any file is (decision 112): a picture made smaller, anything else packed. A picture whose
@@ -1378,6 +1740,30 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
             db.setTransactionSuccessful();
         } finally {db.endTransaction();part.delete();}
         return size;
+    }
+
+    /**
+     * A new version of a file whose one copy is outside (decision 380e): written over that file, exact, never kept here too,
+     * then the row moves on as replaceFile moves it. Refused, in plain words, where the file outside cannot be reached.
+     */
+    private long replaceOutside(Held file,String kind,java.io.InputStream in) throws java.io.IOException {
+        java.io.ByteArrayOutputStream all=new java.io.ByteArrayOutputStream();
+        byte[] piece=new byte[65536];int n;
+        while((n=in.read(piece))!=-1){all.write(piece,0,n);if(all.size()>Attachment.PLENTY)throw new java.io.IOException("That file is too big for this pad.");}
+        byte[] bytes=all.toByteArray();
+        if(!looseAudience(file.id).isEmpty()&&!Enclosure.travels(bytes.length))throw new IllegalArgumentException("Send it straight to a device instead: that file is too big to share. Nothing was changed.");
+        mirror.replaceOutside(file.id,bytes);
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try {
+            db.execSQL("UPDATE files SET bytes=?,kind=?,replaced=MAX(?,replaced+1),revision=revision+1,changed=revision+1 WHERE id=?",
+                new Object[]{bytes.length,Attachment.kind(kind),System.currentTimeMillis(),file.id});
+            db.delete("published","id=?",new String[]{file.id});
+            db.delete("reached","id=?",new String[]{file.id});
+            if(shelf(file.held)&&!home(file.note))touched(db,file.note);
+            db.setTransactionSuccessful();
+        } finally {db.endTransaction();}
+        mirror.replacedOutside(file.id);
+        return bytes.length;
     }
 
     /**
@@ -1896,7 +2282,12 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
      * never the sealed form, which only this device's key opens, nor the packed one, which is this device's own way of
      * keeping it (decision 112): so what travels is the same bytes as before files were packed.
      */
-    byte[] bytesOf(Held file) throws java.io.IOException {return Shrink.plain(opened(fileFor(file.id),file.bytes));}
+    byte[] bytesOf(Held file) throws java.io.IOException {
+        // Wherever they are (decision 380e): the file outside, for one whose one copy is there.
+        Where at=bytesAt(file.id);
+        if(at.isOutside())return mirror.readOutside(at.outside());
+        return Shrink.plain(opened(at.inside(),file.bytes));
+    }
 
     /** The bytes as they lie, opened if they are sealed, still packed if they are. */
     private byte[] opened(File kept,long expected) throws java.io.IOException {
@@ -2065,6 +2456,11 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
         if(there!=null)for(File file:there)if(!kept.contains(file.getName()))
             //noinspection ResultOfMethodCallIgnored
             file.delete();
+        // A version waiting for a file no longer here waits for nothing (decision 380e).
+        File[] waiting=holding().listFiles();
+        if(waiting!=null)for(File file:waiting){String id=file.getName().endsWith(".json")?file.getName().substring(0,file.getName().length()-5):file.getName();
+            //noinspection ResultOfMethodCallIgnored
+            if(!kept.contains(id))file.delete();}
         // Nothing in the landing room belongs to anybody: what an import wanted has already been moved out.
         File[] left=landing().listFiles();
         if(left!=null)for(File file:left)
@@ -2513,7 +2909,8 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
             steps(db,step.from,step.from+1);
             long[] after=counts(db,step.after);
             String differs=SchemaMigrations.differs(step.counted,before,after);
-            if(differs!=null)throw new IllegalStateException(Say.t("{0}. Nothing was changed; {1} still opens it.",step.refused+differs,SchemaMigrations.stillOpens(old)));
+            // One sentence per step, said whole in the language in use; only the counts and the build's name go in it.
+            if(differs!=null)throw new IllegalStateException(Say.t(step.refused,differs,Say.t(SchemaMigrations.stillOpens(old))));
             // Numbers only: never a name or a word of a note.
             android.util.Log.i("Mininotes/Store",step.done+": "+SchemaMigrations.counted(step.counted,after));
             at=step.from+1;
@@ -3508,10 +3905,12 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
     String acceptedWhere(Branch.Kind kind,String id) {
         if(kind==Branch.Kind.FILE||kind==Branch.Kind.WAITING) {
             String to=sharedWithMe();
-            return to==null||to.isEmpty()?"Home":SHARED.equals(to)?SHARED_WITH_ME:collectionName(to);
+            // "Home" as it is: FirstShare.accepted reads it back for its own sentence. The other places by their names on screen.
+            return to==null||to.isEmpty()?"Home":SHARED.equals(to)?Say.t(SHARED_WITH_ME):collectionName(to);
         }
         Branch.Kind real=kind==Branch.Kind.PAGE?Branch.Kind.PAGE:Branch.Kind.COLLECTION;
-        return shownWords(shownIn(real,id),"Home").replaceFirst("^in ","");
+        String place=shownPlace(shownIn(real,id));
+        return place==null?"Home":place;
     }
 
     /**
@@ -4743,7 +5142,7 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
                 List<String> up=tree.aboveIn(page.book);
                 if(!tree.live(up))continue;
                 kept.add(new Branch(Branch.Kind.PAGE,page.id,home(page.book)?Sharing.EVERYTHING:page.book,page.heading(),
-                    "note in "+bookName(page.book),0,0,false,page.colour));
+                    noteIn(page.book),0,0,false,page.colour));
             }
         }
         return kept;
@@ -4773,7 +5172,7 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
                 List<String> up=tree.aboveIn(page.book);
                 if(!tree.live(up))continue;
                 all.add(new Object[]{at.getOrDefault(page.id,0),new Branch(Branch.Kind.PAGE,page.id,home(page.book)?Sharing.EVERYTHING:page.book,page.heading(),
-                    "note in "+bookName(page.book),0,0,false,page.colour)});
+                    noteIn(page.book),0,0,false,page.colour)});
             }
         }
         all.sort((one,other)->Integer.compare((Integer)one[0],(Integer)other[0]));
@@ -5037,6 +5436,9 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
         }
     }
 
+    /** A note's line where it is said where the note is: on Home, or in its folder; in the language in use. */
+    private String noteIn(String book){return home(book)?Say.t("note on Home"):Say.t("note in {0}",bookName(book));}
+
     /** The same, where what was asked about was a book. */
     String bookName(String book) {
         if(home(book))return "Home";
@@ -5222,11 +5624,19 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
     }
     /** Where a search line says a thing shown somewhere other than where it is kept (decision 122). */
     private String shownWords(String shown,String whereItIs) {
-        if(shown==null||shown.isEmpty()||home(shown))return whereItIs;
-        if(SHARED.equals(shown))return "in "+SHARED_WITH_ME;
-        if(TEMP.equals(shown))return "in Temp";
+        String place=shownPlace(shown);
+        return place==null?whereItIs:Say.t("in {0}",place);
+    }
+    /**
+     * The place a thing is shown in other than where it is kept, by its name in the language in use; null where it is shown
+     * where it is kept. Its own, so no caller takes the sentence apart for the name (Accept's words, decision 122).
+     */
+    private String shownPlace(String shown) {
+        if(shown==null||shown.isEmpty()||home(shown))return null;
+        if(SHARED.equals(shown))return Say.t(SHARED_WITH_ME);
+        if(TEMP.equals(shown))return Say.t("Temp");
         String name=collectionName(shown);
-        return name==null||name.isEmpty()?whereItIs:"in "+name;
+        return name==null||name.isEmpty()?null:name;
     }
 
     private boolean shelfLive(String id) {
@@ -6156,7 +6566,7 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
         try(Cursor c=getReadableDatabase().query("files",columns,where+" AND gone=0 AND accepted=1 AND "+heldIs(Branch.Kind.COLLECTION),null,null,null,order)) {
             while(c.moveToNext()) {
                 Held file=held(c);long until=c.getLong(FILE_ROW.length);
-                String in=home(file.note)?"file on Home":"file in "+bookName(file.note);
+                String in=home(file.note)?Say.t("file on Home"):Say.t("file in {0}",bookName(file.note));
                 // Shared on its own: its mark here as on Home (decision 93), amber while it is owed.
                 Map<String,Boolean> loose=looseAudience(rules,file.id);
                 Branch line=fileLine(file,home(file.note)?Sharing.EVERYTHING:file.note,says==null?in:says.apply(new long[]{until}),
@@ -6300,16 +6710,16 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
                     if(note==null)continue;
                     List<String> up=tree.aboveIn(note.book);
                     if(!tree.live(up))continue;
-                    where="in "+(up.isEmpty()?"":tree.names(up)+" › ")+note.heading();parent=note.id;
+                    where=Say.t("in {0}",(up.isEmpty()?"":tree.names(up)+" › ")+note.heading());parent=note.id;
                 } else if(home(file.note)) {
-                    where=shownWords(shown,"on Home");parent=SHARED.equals(shown)?SHARED:Sharing.EVERYTHING;
+                    where=shownWords(shown,Say.t("on Home"));parent=SHARED.equals(shown)?SHARED:Sharing.EVERYTHING;
                 } else {
                     Row row=tree.rows.get(file.note);
                     if(row==null||row.away)continue;
                     List<String> up=tree.above(file.note);
                     if(!tree.live(up))continue;
                     up.add(file.note);
-                    where="in "+tree.names(up);parent=file.note;
+                    where=Say.t("in {0}",tree.names(up));parent=file.note;
                 }
                 found.add(fileLine(file,parent,where));
             }
@@ -6318,8 +6728,8 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
         return found;
     }
 
-    /** Where a thing is, said under it: on Home, or in the collections above it from Home down. */
-    private static String whereIs(Tree tree,List<String> up){return up.isEmpty()?"on Home":"in "+tree.names(up);}
+    /** Where a thing is, said under it: on Home, or in the collections above it from Home down; in the language in use. */
+    private static String whereIs(Tree tree,List<String> up){return up.isEmpty()?Say.t("on Home"):Say.t("in {0}",tree.names(up));}
 
     /**
      * Everywhere a carried thing could go: every collection at any depth when moving a note, and Home and every
@@ -6356,7 +6766,7 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
             Row row=tree.rows.get(id);
             List<String> up=tree.above(id);
             where.add(new Branch(Branch.Kind.COLLECTION,id,up.isEmpty()?Sharing.EVERYTHING:row.parent,row.name,
-                up.isEmpty()?"on Home":"in "+tree.names(up),depth,shared(rules,Sharing.Scope.THING,id),true,row.tint));
+                whereIs(tree,up),depth,shared(rules,Sharing.Scope.THING,id),true,row.tint));
             List<String> inner=tree.live(id);
             for(int at=inner.size()-1;at>=0;at--)next.push(new Object[]{inner.get(at),depth+1});
         }
@@ -7039,7 +7449,8 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
         }
         boolean relayed=theirs&&changed==0&&own.contains(origin);
         Map<String,String> names=new HashMap<>();for(Contact one:addresses())names.put(one.address,one.name);
-        String fromName=names.containsKey(origin)?names.get(origin):"the device it came from";
+        // Words for a screen, in the language in use: nothing here is read back (decision 256).
+        String fromName=names.containsKey(origin)?names.get(origin):Say.t("the device it came from");
         out.fromName=fromName;out.names.putAll(names);
         java.util.LinkedHashSet<String> who=new java.util.LinkedHashSet<>();
         if(!origin.isEmpty())who.add(origin);
@@ -7049,12 +7460,12 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
             if(address.equals(myAddress))continue;
             long[] got=sent.get(address);
             String state;
-            if(address.equals(origin))state="Sent it";
-            else if(owed.contains(address))state=sleeveReady(id,address)?"Waiting":"Uploading";
-            else if(has.contains(address)||got!=null&&got[1]>=revision)state="Has it";
-            else if(got!=null&&got[0]>=revision)state="Sent, not confirmed";
+            if(address.equals(origin))state=Say.t("Sent it");
+            else if(owed.contains(address))state=Say.t(sleeveReady(id,address)?"Waiting":"Uploading");
+            else if(has.contains(address)||got!=null&&got[1]>=revision)state=Say.t("Has it");
+            else if(got!=null&&got[0]>=revision)state=Say.t("Sent, not confirmed");
             else if(relayed&&own.contains(address)&&originCounts(origin,address))state=Say.t("Gets it from {0}",fromName);
-            else state="Waiting";
+            else state=Say.t("Waiting");
             out.said.put(address,state);
         }
         return out;
@@ -8684,15 +9095,16 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
 
     /** "Gone in 3 days", and the like: how long a temporary thing has, said as a person would. */
     static String goneIn(long until,long now) {
-        if(stays(until))return "Stays in Temp";
-        if(keeps(until))return "Stays until you delete it";
+        // In the language in use, as each app shows it whole or inside a sentence of its own (decision 256).
+        if(stays(until))return Say.t("Stays in Temp");
+        if(keeps(until))return Say.t("Stays until you delete it");
         long left=until-now;
-        if(left<=60_000L)return "Gone in a moment";
+        if(left<=60_000L)return Say.t("Gone in a moment");
         long minutes=left/60_000L,hours=left/3_600_000L,days=left/86_400_000L;
-        if(days>=2)return "Gone in "+days+" days";
-        if(hours>=2)return "Gone in "+hours+" hours";
-        if(minutes>=90)return "Gone in an hour";
-        return "Gone in "+Math.max(1,minutes)+(minutes==1?" minute":" minutes");
+        if(days>=2)return Say.t("Gone in {0} days",days);
+        if(hours>=2)return Say.t("Gone in {0} hours",hours);
+        if(minutes>=90)return Say.t("Gone in an hour");
+        return minutes<=1?Say.t("Gone in 1 minute"):Say.t("Gone in {0} minutes",minutes);
     }
 
     /** Everything temporary that is still here, soonest gone first, each saying how long it has. */
@@ -8848,7 +9260,7 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
                 long at=Math.max(page.updated,whole(c,"touched",0));
                 if(taken.getOrDefault(page.id,0L)>=at)continue;
                 found.add(new Object[]{at,new Branch(Branch.Kind.PAGE,page.id,page.book,page.heading(),
-                    home(page.book)?"note on Home":"note in "+bookName(page.book),0,0,false,page.colour)});
+                    noteIn(page.book),0,0,false,page.colour)});
             }
         }
         // And Temp, where it was used lately (the owner, 2026-10-21: "let's make sure Temp folder is listed in recent when used";
@@ -8856,7 +9268,7 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
         long tempAt=where.getSharedPreferences("settings",Context.MODE_PRIVATE).getLong(TEMP_USED,0L);
         if(tempAt>=since&&taken.getOrDefault(TEMP,0L)<tempAt) {
             int n=temporaryCount();
-            found.add(new Object[]{tempAt,new Branch(Branch.Kind.TEMP,TEMP,Sharing.EVERYTHING,"Temp",n<=0?"":n==1?"1 thing":n+" things",0,0,true)});
+            found.add(new Object[]{tempAt,new Branch(Branch.Kind.TEMP,TEMP,Sharing.EVERYTHING,"Temp",n<=0?"":n==1?Say.t("1 thing"):Say.t("{0} things",n),0,0,true)});
         }
         found.sort((one,other)->Long.compare((Long)other[0],(Long)one[0]));
         List<Branch> out=new ArrayList<>();
@@ -8911,6 +9323,9 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
             ContentValues v=new ContentValues();v.put("away",away?(bin?2:1):0);getWritableDatabase().update("files",v,"id=?",new String[]{id});
             // Its note's list goes out again: in the bin, it is taken out of the note everywhere; put back, it is there again.
             String note=parentOf("files","note",id);java.util.function.Consumer<String> out=filesOut;
+            // A file of a folder kept outside: into the bin, or back, on the mirrors card too, so the owner's other devices
+            // keep theirs in step (the owner, 2026-12-22, answer a). Only by a device that may change it.
+            if(away==bin&&mirroredFile(getReadableDatabase(),id)&&mayChangeFile(id))mirrorBin(MirrorCard.FILE,id,bin);
             if(out!=null&&note!=null&&!home(note))out.accept(note);
             return;
         }
@@ -9015,7 +9430,7 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
             while(c.moveToNext()) {
                 Note page=read(c,false);
                 away.add(new Branch(Branch.Kind.PAGE,page.id,page.book,page.heading(),
-                    "note in "+bookName(page.book),0,0,false,page.colour));
+                    noteIn(page.book),0,0,false,page.colour));
             }
         }
         away.addAll(filesWhere("away="+(bin?2:1),"added DESC",null));
@@ -10234,8 +10649,9 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
             if(!rule.address.equals(address)||rule.level==Sharing.Level.GONE)continue;
             if(alike(rule.scope,scope)&&rule.target.equals(target))continue;
             if(!Sharing.covers(rule,path))continue;
-            if(rule.scope==Sharing.Scope.LIBRARY)return "everything on this phone";
-            if(onShelf(rule.scope))return nameOf(rule.target,true)+" folder";
+            // Shown under a person's name as it is: in the language in use.
+            if(rule.scope==Sharing.Scope.LIBRARY)return Say.t("Everything on this phone");
+            if(onShelf(rule.scope))return Say.t("{0} folder",nameOf(rule.target,true));
         }
         return "";
     }
@@ -10481,14 +10897,14 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
         /** What it is, for the box that opens on it. */
         Branch.Kind kind(){return kindFor(scope);}
         /** As a line says it: a folder says it is one, a note or a file is its name. */
-        String said(){return scope==Sharing.Scope.LIBRARY?"Everything":onShelf(scope)?name+" folder":name;}
+        String said(){return scope==Sharing.Scope.LIBRARY?Say.t("Everything"):onShelf(scope)?Say.t("{0} folder",name):name;}
     }
 
     /** What a thing is called on such a line; never empty. */
     private String calledHere(Sharing.Scope scope,String target) {
-        if(scope==Sharing.Scope.LIBRARY)return "Everything";
+        if(scope==Sharing.Scope.LIBRARY)return Say.t("Everything");
         String name=thingName(kindFor(scope),target);
-        return name==null||name.trim().isEmpty()?(scope==Sharing.Scope.PAGE?"Untitled note":"Untitled"):name;
+        return name==null||name.trim().isEmpty()?Say.t(scope==Sharing.Scope.PAGE?"Untitled note":"Untitled"):name;
     }
 
     /**

@@ -36,7 +36,7 @@ public final class Desktop {
     /** Whether this PC's notebook is encrypted, always in sight; a click opens Security. */
     final JLabel security=new JLabel();
     /** This build, beside the name in the bar - and, when a newer one is out, the way to it. */
-    static final String VERSION="0.4.070";
+    static final String VERSION="0.4.073";
     final JLabel version=new JLabel();
     /** Beside the version, only while a newer one is out: an outlined button, so it reads as one to press. */
     final JButton updateButton=new JButton();
@@ -494,7 +494,7 @@ public final class Desktop {
         instanceChannel=FileChannel.open(folder.resolve("notebook.lock"),StandardOpenOption.CREATE,StandardOpenOption.WRITE);
         try{instanceLock=instanceChannel.tryLock();}catch(OverlappingFileLockException e){instanceLock=null;}
         if(instanceLock==null){instanceChannel.close();throw new IllegalStateException("This pad is already open in another window.");}
-        store=new NoteStore(context);keys=new Keys(context);store.filesOut=this::filesChanged;
+        store=new NoteStore(context);keys=new Keys(context);store.filesOut=this::filesChanged;store.mirrorsOut=()->Post.mirrorsChanged(context,store,keys);
         DesktopFaces.use(this);
         // The app's words in the language chosen, or this PC's own where there is a list for it (decision 160).
         // A language chosen at the first start, before there were settings to keep it in (decision 232): taken in now.
@@ -551,7 +551,7 @@ public final class Desktop {
             try{int w=Integer.parseInt(settings.getString("sideWidth","280"));if(w>=MIN_SIDE&&w<=900)sideWidth=w;}catch(NumberFormatException none){/* the usual width */}
             try{int w=Integer.parseInt(settings.getString("openWidth",Integer.toString(DesktopOpenList.WIDE)));if(w>=MIN_OPEN&&w<=900)openWidth=w;}catch(NumberFormatException none){/* the usual width */}
             openFolded="true".equals(settings.getString("openFolded","false"));
-            step="reading your notebook";store.getWritableDatabase();
+            step("Still reading your notebook… This is taking longer than usual.");store.getWritableDatabase();
             store.usually=syncAfter();
             // Shared with me a place, out of the collection 0.2.026 made for it, and the two notes everybody has, once a
             // device (decision 94): before what to open is chosen, so a fresh notebook opens on Home with the two on it.
@@ -574,8 +574,8 @@ public final class Desktop {
             if(!adopted.isEmpty()){org.mininotes.desktop.platform.util.Log.i("Mininotes/Page","recovery drafts made notes: "+adopted.size());
                 SwingUtilities.invokeLater(()->{for(NoteStore.Note one:adopted)sendChanged(NoteStore.Branch.Kind.PAGE,one.id);});}
             // A locked notebook seals any attachment still plain: one kept before the lock covered attachments.
-            byte[] opened=context.databaseKey();if(opened!=null){step="sealing attachments";DesktopFiles.every(store,opened,true);}
-            step="reading your last note";
+            byte[] opened=context.databaseKey();if(opened!=null){step("Still sealing attachments… This is taking longer than usual.");DesktopFiles.every(store,opened,true);}
+            step("Still reading your last note… This is taking longer than usual.");
             // What was open: the overview, or - the first time a 0.2 build opens - the tabs 0.1 kept, read once into it.
             String kept=settings.getString(DesktopOverview.KEPT,null),where=settings.getString(WHERE,"");
             Overview open=kept!=null?Overview.read(kept):DesktopOverview.fromTabs(settings.getString("tabs",""));
@@ -595,7 +595,7 @@ public final class Desktop {
             return new Object[]{note,open};
         },opened->{
             NoteStore.Note note=(NoteStore.Note)opened[0];overview.use((Overview)opened[1]);
-            step="drawing your notes";
+            step("Still drawing your notes… This is taking longer than usual.");
             // Stamps still waiting for Minima when the PC last closed, looked for again (decision 218).
             DesktopStamp.resume(this);
             usual=DesktopLook.usual(context);showSize(DesktopLook.rung(context));whoWrote=DesktopLook.whoWrote(context);
@@ -620,8 +620,13 @@ public final class Desktop {
      */
     void show(){wanted=true;if(ready)reveal();}
     private boolean wanted,ready,revealed;
-    /** What opening is doing, said by the box if it takes long. */
-    private volatile String step="opening";
+    /**
+     * What opening is doing, said by the box if it takes long: a whole sentence per step, translated as one. It was a bare
+     * English step glued into "Still {0}…", so a French box read "Toujours reading your notebook…" (the owner, 2026-12-21).
+     * Set through step(…) so WordsEverywhereTest reads each sentence and fails one that is not on the lists.
+     */
+    private volatile String doing="Still opening… This is taking longer than usual.";
+    private void step(String sentence){doing=sentence;}
     /** Told once the window is up whole, and why it could not open: the box that waits for it (see opener). */
     private Runnable whenShown;private java.util.function.Consumer<Exception> whenFailed;
     // Never once it is closing: a window let go of, or locked again, is not brought back by a late answer.
@@ -652,7 +657,7 @@ public final class Desktop {
             // Opened again by an update, after the old one closed, the window has no claim to the front: it comes up quietly.
             DesktopLock.quietUnlessLet(pad.frame);
             pad.whenShown=shown;pad.whenFailed=e->pad.shutdown(false,()->failed.accept(couldNot(e)));
-            javax.swing.Timer slow=new javax.swing.Timer(10_000,t->{if(!pad.revealed&&!pad.closing)said.accept(Say.t("Still {0}… This is taking longer than usual.",pad.step));});
+            javax.swing.Timer slow=new javax.swing.Timer(10_000,t->{if(!pad.revealed&&!pad.closing)said.accept(Say.t(pad.doing));});
             slow.setRepeats(false);slow.start();
             pad.show();
         };
@@ -846,7 +851,7 @@ public final class Desktop {
         tabsSlide.setMinimumSize(new Dimension(40,0));tabsSlide.setWheelScrollingEnabled(false);
         // The wheel, and a touchpad's sideways swipe, slide the row: it has no up and down.
         tabsSlide.addMouseWheelListener(e->slideTabs((int)Math.round(e.getPreciseWheelRotation()*60)));
-        tabPlus.setToolTipText(Say.t("Add a tab"));tabPlus.getAccessibleContext().setAccessibleName("Add a tab");
+        tabPlus.setToolTipText(Say.t("Add a tab"));tabPlus.getAccessibleContext().setAccessibleName(Say.t("Add a tab"));
         tabPlus.putClientProperty(com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE,com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
         tabPlus.setFont(DesktopUi.BODY.deriveFont(18f));tabPlus.setForeground(QUIET);tabPlus.setFocusPainted(false);tabPlus.addActionListener(e->addTab());
         tabPlus.setAlignmentY(1f);tabsSlide.setAlignmentY(1f);tabPlus.setMaximumSize(tabPlus.getPreferredSize());
@@ -861,7 +866,7 @@ public final class Desktop {
         // On the band now, so it wears the band, not a box of paper of its own.
         title.setFont(body.deriveFont(Font.BOLD,20f));title.setBorder(BorderFactory.createEmptyBorder());title.setOpaque(false);title.setBackground(new Color(0,0,0,0));title.setForeground(INK);title.setToolTipText(Say.t("Note title (optional)"));
         title.putClientProperty(com.formdev.flatlaf.FlatClientProperties.PLACEHOLDER_TEXT,Say.t("Untitled"));
-        title.setEditable(false);title.getAccessibleContext().setAccessibleName("Note title");heading.add(title);standing.setForeground(QUIET);standing.setFont(body.deriveFont(12.5f));
+        title.setEditable(false);title.getAccessibleContext().setAccessibleName(Say.t("Note title"));heading.add(title);standing.setForeground(QUIET);standing.setFont(body.deriveFont(12.5f));
         // Where the note lives, small, above its title; under it, where it stands, in marks and no words: the sync
         // mark, then a round for each person it reaches, tinted by where they stand. The words were "Shared with
         // Ana · not sent yet – send now" beside a green mark, and the colour said the opposite of the words. The
@@ -883,7 +888,7 @@ public final class Desktop {
         noteFace.setIcon(DesktopHome.faceIcon(()->base==null?null:noteLook(),30,()->usual));
         noteFace.putClientProperty(com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE,com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
         noteFace.setMargin(new Insets(3,3,3,3));noteFace.setFocusPainted(false);noteFace.setToolTipText(Say.t("Change its icon"));
-        noteFace.getAccessibleContext().setAccessibleName("The note's icon: choose another");
+        noteFace.getAccessibleContext().setAccessibleName(Say.t("The note's icon: choose another"));
         noteFace.addActionListener(e->{if(base!=null)DesktopIconPicker.open(this,openNote());});
         JPanel faceHolder=new JPanel(new GridBagLayout());faceHolder.setOpaque(false);faceHolder.add(noteFace);titled.add(faceHolder,BorderLayout.WEST);
         // As tall when it says nothing as when it says "Saving…": the row coming and going at every pause in the typing
@@ -928,18 +933,18 @@ public final class Desktop {
             Marks.Style style=Marks.Style.valueOf(key[1]);
             page.getActionMap().put("style-"+key[1],new AbstractAction(){public void actionPerformed(ActionEvent e){page.style(style);}});
         }
-        page.setEditable(false);page.getAccessibleContext().setAccessibleName("Note text");page.setTabSize(4);page.cannotOpen=this::failed;
+        page.setEditable(false);page.getAccessibleContext().setAccessibleName(Say.t("Note text"));page.setTabSize(4);page.cannotOpen=this::failed;
         JScrollPane paper=DesktopUi.scrolling(page);paperScroll=paper;
         paper.getViewport().addChangeListener(e->rememberReading());
         paper.getViewport().addComponentListener(new ComponentAdapter(){public void componentResized(ComponentEvent e){restoreReading();}});
         // The paperclip sits on the page itself, in its lower right corner, with how many files the note holds:
         // a band of its own at the foot took a strip of the window from the writing for one small button.
-        clip.setToolTipText(Say.t("Attachments"));clip.getAccessibleContext().setAccessibleName("Attachments");
+        clip.setToolTipText(Say.t("Attachments"));clip.getAccessibleContext().setAccessibleName(Say.t("Attachments"));
         clip.putClientProperty(com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE,com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
         clip.setFont(body.deriveFont(13f));clip.setForeground(QUIET);clip.setIconTextGap(4);clip.addActionListener(e->clipMenu());
         // The microphone beside it: recording is attaching something made here and now. While it records, the
         // bar takes the microphone's place, so there is one Stop and nothing to start a second time.
-        mic.setToolTipText(Say.t("Record audio"));mic.getAccessibleContext().setAccessibleName("Record audio");
+        mic.setToolTipText(Say.t("Record audio"));mic.getAccessibleContext().setAccessibleName(Say.t("Record audio"));
         mic.putClientProperty(com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE,com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
         mic.addActionListener(e->record());
         camera.setToolTipText(Say.t("Take a photo"));camera.getAccessibleContext().setAccessibleName(Say.t("Take a photo"));
@@ -1397,7 +1402,7 @@ public final class Desktop {
                 card.setFont(DesktopUi.BODY.deriveFont(open?Font.BOLD:Font.PLAIN,14f));card.setForeground(open?INK:QUIET);
                 card.setBorder(BorderFactory.createEmptyBorder(open?9:7,open?18:16,open?9:7,open?18:16));
                 card.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-                card.getAccessibleContext().setAccessibleName("Tab "+called+(open?", open":""));
+                card.getAccessibleContext().setAccessibleName(open?Say.t("Tab {0}, open",called):Say.t("Tab: {0}",called));
                 card.setToolTipText(writes?Say.t(count>1?"Drag to move it, right-click to rename or remove":"Right-click to rename or remove"):null);
                 // Pressed and pulled sideways, a tab is carried along the strip and put where it is let go (decision 239);
                 // only a press that never went far is a click that opens it.
@@ -1811,7 +1816,7 @@ public final class Desktop {
             JTextField field=new JTextField(who.parlons,32);field.putClientProperty("JTextField.placeholderText",Parlons.HINT);
             // Copied from Parlons! a moment ago: already in the field.
             if(who.parlons.isEmpty()){String copied=copiedParlons();if(!copied.isEmpty())field.setText(copied);}
-            field.getAccessibleContext().setAccessibleName("Parlons! address of "+who.name);
+            field.getAccessibleContext().setAccessibleName(Say.t("Parlons! address of {0}",who.name));
             DesktopUi.add(body,field);
             DesktopUi.Text wrong=DesktopUi.note(" ",440,INK,DesktopUi.BODY.deriveFont(13f));wrong.setVisible(false);
             DesktopUi.gap(body,4);DesktopUi.add(body,wrong);
@@ -1821,12 +1826,12 @@ public final class Desktop {
             JPanel picks=DesktopUi.column();picks.setVisible(false);
             Runnable fit=()->{if(box[0]==null)return;box[0].validate();Dimension wants=box[0].getPreferredSize();box[0].setSize(Math.max(box[0].getWidth(),wants.width),Math.min(640,wants.height));};
             if(!own.isEmpty()) {
-                JButton goes=new JButton(Say.t(where[0])+"  ▾");goes.setFocusPainted(false);goes.getAccessibleContext().setAccessibleName("Where it goes: "+where[0]);
+                JButton goes=new JButton(Say.t(where[0])+"  ▾");goes.setFocusPainted(false);goes.getAccessibleContext().setAccessibleName(Say.t("Where it goes: {0}",Say.t(where[0])));
                 goes.addActionListener(e->{
                     JPopupMenu menu=new JPopupMenu();ButtonGroup one=new ButtonGroup();
                     for(String choice:new String[]{Parlons.ONLY_HERE,Parlons.ALL_MINE,Parlons.CHOOSE}) {
                         JRadioButtonMenuItem item=new JRadioButtonMenuItem(Say.t(choice),choice.equals(where[0]));one.add(item);
-                        item.addActionListener(a->{where[0]=choice;goes.setText(Say.t(choice)+"  ▾");goes.getAccessibleContext().setAccessibleName("Where it goes: "+choice);
+                        item.addActionListener(a->{where[0]=choice;goes.setText(Say.t(choice)+"  ▾");goes.getAccessibleContext().setAccessibleName(Say.t("Where it goes: {0}",Say.t(choice)));
                             picks.setVisible(Parlons.CHOOSE.equals(choice));fit.run();});
                         menu.add(item);
                     }
@@ -1848,7 +1853,7 @@ public final class Desktop {
                 return to;};
             if(!who.parlons.isEmpty()) {
                 JButton remove=button("Remove",()->{box[0].dispose();saveParlons(who,"",going.get(),after);});
-                remove.getAccessibleContext().setAccessibleName("Remove "+who.name+"'s Parlons! address");
+                remove.getAccessibleContext().setAccessibleName(Say.t("Remove {0}'s Parlons! address",who.name));
                 DesktopUi.gap(body,DesktopUi.M);
                 DesktopUi.add(body,DesktopUi.actions(button(Parlons.CONTACT,()->{box[0].dispose();copyParlons(who.name,who.parlons);}),remove));
             }
@@ -1943,7 +1948,7 @@ public final class Desktop {
         if(round instanceof JComponent c) {
             c.setToolTipText(Say.t("Writing colour of {0}",name));
             // A bare round has no accessible context of its own; the words beside it name the person.
-            if(c.getAccessibleContext()!=null)c.getAccessibleContext().setAccessibleName("Writing colour of "+name);
+            if(c.getAccessibleContext()!=null)c.getAccessibleContext().setAccessibleName(Say.t("Writing colour of {0}",name));
         }
         round.addMouseListener(new MouseAdapter(){@Override public void mouseClicked(MouseEvent e){
             if(SwingUtilities.isLeftMouseButton(e))inks(round,name,address);
@@ -2042,7 +2047,7 @@ public final class Desktop {
             g2.drawLine(x+d/2,y+7,x+d/2,y+d-8);g2.drawLine(x+7,y+d/2,x+d-8,y+d/2);g2.dispose();}};
         plus.setPreferredSize(new Dimension(30,26));
         plus.setToolTipText(Say.t(may?"Add someone":"Only the owner or an admin can add people"));
-        plus.getAccessibleContext().setAccessibleName(may?"Add someone":"Add someone. Only the owner or an admin can add people.");
+        plus.getAccessibleContext().setAccessibleName(Say.t(may?"Add someone":"Add someone. Only the owner or an admin can add people."));
         if(may)plus.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         plus.addMouseListener(new MouseAdapter(){@Override public void mouseClicked(MouseEvent e){
             if(!SwingUtilities.isLeftMouseButton(e))return;
@@ -2142,7 +2147,7 @@ public final class Desktop {
         // home"): it is kept on Home, its time running, and shown in Temp.
         if(store.untilOf(NoteStore.Branch.Kind.PAGE,note)>0)names.add(Say.t("Temp"));
         for(String one:store.above(note))names.add(store.collectionName(one));
-        return names.isEmpty()?"Home":String.join("  /  ",names);
+        return names.isEmpty()?Say.t("Home"):String.join("  /  ",names);
     }
     /** What the mark turns to when words are typed: waiting to go, unless it reaches nobody, is paused, or has gone wrong. */
     private static SyncMark waitingOver(SyncMark was) {
@@ -2318,7 +2323,7 @@ public final class Desktop {
         JPanel row=DesktopUi.person(one.name(),one.state());row.setBorder(BorderFactory.createEmptyBorder(6,4,6,4));
         JLabel mark=new JLabel(new DesktopMark(one.mark(),18,true));mark.setToolTipText(one.state());
         JPanel end=new JPanel(new GridBagLayout());end.setOpaque(false);end.add(mark);row.add(end,BorderLayout.EAST);
-        row.getAccessibleContext().setAccessibleName(one.name()+", "+one.state());
+        row.getAccessibleContext().setAccessibleName(Say.t("{0}: {1}",one.name(),one.state()));
         return row;
     }
     /** One thing that waits: its face, its name, what it is; a click opens it where it lives (decision 295). */
@@ -2689,6 +2694,8 @@ public final class Desktop {
         selected=branch;
         JPopupMenu menu=new JPopupMenu();
         boolean note=branch.kind==NoteStore.Branch.Kind.PAGE;
+        // A folder kept on disk says where it lives first, here and on the other devices (docs/FILES.md, decision 379).
+        if(DesktopOnDisk.whereRows(this,menu,branch))menu.addSeparator();
         // The top every menu has, in the same order (decision 185): its colour and icon, then syncing and sharing.
         menu.add(colourMenu(branch));
         if(note||isCollection(branch))lookRows(menu,branch);
@@ -2719,6 +2726,7 @@ public final class Desktop {
         if(note||isCollection(branch)) {
             // Any collection moves too now, onto Home or into another: collections nest (docs/HOME.md, decision 14).
             JMenuItem move=DesktopMenus.item("Move to…");move.addActionListener(a->save(()->moveTo(branch)));menu.add(move);
+            JMenuItem copy=DesktopMenus.item("Copy to…");copy.addActionListener(a->save(()->copyTo(branch)));menu.add(copy);
             boolean starred=STARRED.contains(branch.id);
             JMenuItem star=DesktopMenus.item(starred?"Remove from favourites":"Add to favourites");star.addActionListener(a->favourite(branch,!starred));menu.add(star);
             // Under it the dock, on its own (the owner, 2026-10-18: "we need a button, add to the dock and this should be
@@ -3025,7 +3033,7 @@ public final class Desktop {
     void canUndo(String what,Background.Work<Object> how) {
         // Named by its first words only: the whole first line of a note made the menu as wide as the screen (2026-10-14).
         String name=what==null?"":what.replaceAll("\\s*[\\r\\n]+\\s*"," ").trim();
-        undoWhat=name.isEmpty()?"Untitled":name.length()<=32?name:name.substring(0,31).trim()+"…";undoHow=how;
+        undoWhat=name.isEmpty()?Say.t("Untitled"):name.length()<=32?name:name.substring(0,31).trim()+"…";undoHow=how;
     }
     private void undoRow(JPopupMenu menu) {
         if(undoHow==null)return;
@@ -3081,6 +3089,11 @@ public final class Desktop {
     static String placeName(NoteStore.Branch place) {
         if(place.kind==NoteStore.Branch.Kind.LIBRARY)return Say.t("Home");
         String name=DesktopHome.named(place),where=place.detail==null?"":place.detail;
+        // The store says where it is as Say.t("in {0}", place), in the language chosen: the place is what stands in its {0}.
+        String shape=Say.t("in {0}","\u0001");int slot=shape.indexOf('\u0001');
+        String before=slot<0?"in ":shape.substring(0,slot),after=slot<0?"":shape.substring(slot+1);
+        if(where.length()>before.length()+after.length()&&where.startsWith(before)&&where.endsWith(after))
+            return name+"   ·   "+where.substring(before.length(),where.length()-after.length());
         return where.startsWith("in ")?name+"   ·   "+where.substring(3):name;
     }
 
@@ -3119,6 +3132,31 @@ public final class Desktop {
                 if(page&&base!=null&&base.id.equals(moved.id))base.book=into.id;
                 status.setText(Say.t("Moved into {0}",into.name));refresh();
                 network.submit(()->{Post.changed(context,store,keys,moved.kind,moved.id);return null;},v->{},e->{});
+            },this::failed);
+        },this::failed);
+    }
+    /**
+     * Copy to…: an ordinary copy of a note, a folder with all in it, or a file, put where it is picked in Move to…'s box,
+     * beside the first one included (decision 379). Into a folder kept on disk, the next look writes it out there; it goes to
+     * whoever has the folder as anything new does.
+     */
+    void copyTo(NoteStore.Branch copied) {
+        NoteStore.Branch.Kind kind=copied.kind;
+        disk.submit(()->kind==NoteStore.Branch.Kind.FILE?store.places(false):store.places(copied),places->{
+            if(places.isEmpty()){status.setText(Say.t("There is nowhere to copy it."));return;}
+            NoteStore.Branch into=DesktopUi.pick(frame,Say.t("Copy “{0}”",copied.name),"Where to?",places,Desktop::placeName,"Copy here");
+            if(into==null)return;
+            boolean top=into.kind==NoteStore.Branch.Kind.LIBRARY;String to=top?Things.HOME:into.id;
+            disk.submit(()->{
+                if(!top&&Boolean.FALSE.equals(store.mayWriteIn(NoteStore.Branch.Kind.COLLECTION,to)))
+                    throw new IllegalStateException("This folder is read only here. Ask whoever shared it to let you write in it.");
+                String made=kind==NoteStore.Branch.Kind.PAGE?store.copyNote(copied.id,to)
+                    :kind==NoteStore.Branch.Kind.FILE?store.copyFile(copied.id,to):store.copyFolder(copied.id,to);
+                if(made==null)throw new IllegalStateException("That is not here any more. Nothing was added.");
+                return made;
+            },made->{
+                status.setText(top?Say.t("Copied to Home"):Say.t("Copied into {0}",into.name));refresh();
+                if(kind==NoteStore.Branch.Kind.PAGE&&!top)network.submit(()->{Post.changed(context,store,keys,NoteStore.Branch.Kind.PAGE,made);return null;},v->{},e->{});
             },this::failed);
         },this::failed);
     }
@@ -3344,6 +3382,7 @@ public final class Desktop {
             lookRows(menu,noteAsThing());
             item(menu,"Attach a file…",()->save(this::attach));item(menu,"Attachments…",this::attachments);
             item(menu,"Move to…",()->save(()->moveTo(new NoteStore.Branch(NoteStore.Branch.Kind.PAGE,base.id,base.book,base.title==null||base.title.isBlank()?"this note":base.title,"",0,0,false))));
+            item(menu,"Copy to…",()->save(()->copyTo(new NoteStore.Branch(NoteStore.Branch.Kind.PAGE,base.id,base.book,base.title==null||base.title.isBlank()?"this note":base.title,"",0,0,false))));
             boolean starred=STARRED.contains(base.id);
             item(menu,starred?"Remove from favourites":"Add to favourites",()->favourite(new NoteStore.Branch(NoteStore.Branch.Kind.PAGE,base.id,base.book,base.title,"",0,0,false),!starred));
             item(menu,"Copy the text",this::copyNote);
@@ -3563,7 +3602,7 @@ public final class Desktop {
             // elements of Home, make sure the menu doesn't close, so that we can click another one"). Enter still closes it.
             @Override protected void processMouseEvent(MouseEvent e) {
                 if(e.getID()==MouseEvent.MOUSE_RELEASED&&SwingUtilities.isLeftMouseButton(e)&&contains(e.getPoint())&&isEnabled()) {
-                    flip.run();now=state!=null?state.getAsBoolean():!now;getAccessibleContext().setAccessibleName(said+(now?", on":", off"));repaint();e.consume();return;
+                    flip.run();now=state!=null?state.getAsBoolean():!now;getAccessibleContext().setAccessibleName(now?Say.t("{0}, on",Say.t(said)):Say.t("{0}, off",Say.t(said)));repaint();e.consume();return;
                 }
                 super.processMouseEvent(e);
             }
@@ -3574,7 +3613,7 @@ public final class Desktop {
                 int x=getWidth()-28,y=getHeight()/2;g.drawPolyline(new int[]{x,x+4,x+12},new int[]{y,y+4,y-5},3);g.dispose();
             }
         };DesktopMenus.symbol(row,said);row.putClientProperty("words",said);
-        row.getAccessibleContext().setAccessibleName(said+(on?", on":", off"));
+        row.getAccessibleContext().setAccessibleName(on?Say.t("{0}, on",Say.t(said)):Say.t("{0}, off",Say.t(said)));
         row.addActionListener(a->flip.run());
         return row;
     }
@@ -3931,7 +3970,10 @@ public final class Desktop {
         JLabel brand=new JLabel("Mininotes",new ImageIcon(DesktopIcon.image(48)),SwingConstants.LEFT);brand.setIconTextGap(14);brand.setFont(DesktopUi.BODY.deriveFont(Font.BOLD,20f));brand.setForeground(INK);
         DesktopUi.add(body,brand);DesktopUi.gap(body,DesktopUi.S);DesktopUi.add(body,DesktopUi.quiet("Windows v"+VERSION+" · preview"));DesktopUi.gap(body,DesktopUi.M);
         // What it is and where it is from, said as what it is; every switch is in Settings.
-        DesktopUi.Text words=DesktopUi.note("A paper pad for the people close to you, shared over Maxima, the communication layer of Minima.\n\n"+(DesktopLock.locked(context.getFilesDir().toPath())?"Your notes on this PC are locked and encrypted.":"Lock Mininotes in Settings to encrypt your notes on this PC.")+" Free software under the GNU GPL. Its icons are Lucide's, under the ISC licence.");
+        // Each sentence its own phrase of the lists: glued into one, no list had it, and it stayed English in every language.
+        DesktopUi.Text words=DesktopUi.note(Say.t("A paper pad for the people close to you, shared over Maxima, the communication layer of Minima.\n\n")
+            +Say.t(DesktopLock.locked(context.getFilesDir().toPath())?"Your notes on this PC are locked and encrypted.":"Lock Mininotes in Settings to encrypt your notes on this PC.")
+            +" "+Say.t("Free software under the GNU GPL. Its icons are Lucide's, under the ISC licence."));
         DesktopUi.add(body,words);DesktopUi.gap(body,DesktopUi.M);
         // The other app, named with the menu entry that tells of it (decision 241).
         DesktopUi.add(body,DesktopUi.note("Mininotes is also on Android phones: Mininotes on your phone…, in the menu."));DesktopUi.gap(body,DesktopUi.M);
@@ -4296,7 +4338,7 @@ public final class Desktop {
         disk.submit(()->store.versions(id),all->{
             if(all.isEmpty()){status.setText(Say.t("No earlier versions yet"));return;}
             // Each version by when it was kept and who it came from; what it said, in full, beside it.
-            java.time.format.DateTimeFormatter when=java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm:ss");
+            java.time.format.DateTimeFormatter when=java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm:ss",DesktopUi.locale());
             String[] labels=all.stream().map(v->when.format(java.time.Instant.ofEpochMilli(v.at).atZone(java.time.ZoneId.systemDefault()))).toArray(String[]::new);
             JList<String> list=new JList<>(labels);list.setSelectedIndex(0);list.setFixedCellHeight(36);list.setBackground(DesktopUi.CARD);list.setCellRenderer(DesktopUi.roomy());
             JTextArea preview=new JTextArea(16,40);preview.setLineWrap(true);preview.setWrapStyleWord(true);preview.setEditable(false);preview.setText(all.get(0).body);preview.setCaretPosition(0);
@@ -4722,7 +4764,7 @@ public final class Desktop {
                 String name=DesktopFiles.onDisk(file.name);int dot=name.lastIndexOf('.');
                 String stem=dot>0?name.substring(0,dot):name,ext=dot>0?name.substring(dot):"";
                 Path target=there.resolve(name);for(int n=2;Files.exists(target);n++)target=there.resolve(stem+" ("+n+")"+ext);
-                ByteArrayOutputStream bytes=new ByteArrayOutputStream();DesktopFiles.copyOut(context,store.fileFor(file.id).toPath(),bytes);
+                ByteArrayOutputStream bytes=new ByteArrayOutputStream();DesktopFiles.copyOut(context,store,file.id,bytes);
                 org.mininotes.desktop.platform.AtomicFile.write(target,bytes.toByteArray());
             }
             return null;
@@ -4757,7 +4799,7 @@ public final class Desktop {
             String name=DesktopFiles.onDisk(file.name);int dot=name.lastIndexOf('.');
             String stem=dot>0?name.substring(0,dot):name,ext=dot>0?name.substring(dot):"";
             Path target=folder.resolve(name);for(int n=2;Files.exists(target);n++)target=folder.resolve(stem+" ("+n+")"+ext);
-            ByteArrayOutputStream bytes=new ByteArrayOutputStream();DesktopFiles.copyOut(context,store.fileFor(file.id).toPath(),bytes);
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();DesktopFiles.copyOut(context,store,file.id,bytes);
             org.mininotes.desktop.platform.AtomicFile.write(target,bytes.toByteArray());return target;
         },target->status.setText(Say.t("{0} is in Downloads",target.getFileName())),this::failed);
     }
@@ -4769,7 +4811,7 @@ public final class Desktop {
      */
     void copyFile(NoteStore.Held file) {
         disk.submit(()->{
-            ByteArrayOutputStream bytes=new ByteArrayOutputStream();DesktopFiles.copyOut(context,store.fileFor(file.id).toPath(),bytes);
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();DesktopFiles.copyOut(context,store,file.id,bytes);
             Path dir=Files.createTempDirectory("mininotes-copy");Path plain=dir.resolve(DesktopFiles.onDisk(file.name));
             Files.write(plain,bytes.toByteArray());plain.toFile().deleteOnExit();dir.toFile().deleteOnExit();
             java.awt.image.BufferedImage picture=null;
@@ -4800,7 +4842,7 @@ public final class Desktop {
         disk.submit(()->{
             Path dir=Files.createTempDirectory("mininotes-copy");dir.toFile().deleteOnExit();List<java.io.File> plain=new ArrayList<>();
             for(NoteStore.Held file:files) {
-                ByteArrayOutputStream bytes=new ByteArrayOutputStream();DesktopFiles.copyOut(context,store.fileFor(file.id).toPath(),bytes);
+                ByteArrayOutputStream bytes=new ByteArrayOutputStream();DesktopFiles.copyOut(context,store,file.id,bytes);
                 Path one=DesktopDragOut.free(dir,file.name);Files.write(one,bytes.toByteArray());one.toFile().deleteOnExit();plain.add(one.toFile());
             }
             return plain;
@@ -4818,7 +4860,7 @@ public final class Desktop {
      */
     void saveCopy(NoteStore.Held file) {
         Path target=DesktopPick.save(frame,"Save on my computer",DesktopFiles.onDisk(file.name));if(target==null)return;
-        disk.submit(()->{ByteArrayOutputStream bytes=new ByteArrayOutputStream();DesktopFiles.copyOut(context,store.fileFor(file.id).toPath(),bytes);org.mininotes.desktop.platform.AtomicFile.write(target,bytes.toByteArray());return null;},
+        disk.submit(()->{ByteArrayOutputStream bytes=new ByteArrayOutputStream();DesktopFiles.copyOut(context,store,file.id,bytes);org.mininotes.desktop.platform.AtomicFile.write(target,bytes.toByteArray());return null;},
             done->status.setText(Say.t("Saved in {0}",target.getParent().toString())),this::failed);
     }
     void attachments() {
@@ -5125,7 +5167,7 @@ public final class Desktop {
     private final java.util.Map<String,javax.swing.JDialog> helpBoxes=new java.util.HashMap<>();
     void helpAlert(Post.Landed landed) {
         final Help.Request r=landed.helpRequest; if(r==null)return;
-        java.text.DateFormat when=java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT);
+        java.text.DateFormat when=java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT,DesktopUi.locale());
         final String title=Help.title(landed.helpFrom);
         final String text=Help.body(r.message,r.located,r.lat,r.lon,r.metres,r.located?when.format(new java.util.Date(r.placeAt)):"");
         status.setText(Say.t(title));
@@ -5170,7 +5212,7 @@ public final class Desktop {
             if(waitingBox==null||!waitingBox.isDisplayable())waitingShown.clear();
             for(NoteStore.Branch one:unsaid){boolean known=false;for(NoteStore.Branch shown:waitingShown)if(shown.id.equals(one.id))known=true;if(!known)waitingShown.add(one);}
             List<String> who=new ArrayList<>();
-            for(NoteStore.Branch one:waitingShown){String from=one.origin.isEmpty()?"Somebody":store.nameFor(one.origin);if(!who.contains(from))who.add(from);}
+            for(NoteStore.Branch one:waitingShown){String from=one.origin.isEmpty()?Say.t("Somebody"):store.nameFor(one.origin);if(!who.contains(from))who.add(from);}
             NoteStore.Branch first=waitingShown.get(0);
             String line=FirstShare.title(who,waitingShown.size(),first.name),what=waitingShown.size()==1
                 ?Say.t(FirstShare.what(first.kind,levelIn(first.detail)))+". "+Say.t("It waits for you in Shared with me.")
@@ -5246,13 +5288,13 @@ public final class Desktop {
         ButtonGroup one=new ButtonGroup();one.add(quietly);one.add(tell);
         JTextField words=new JTextField(28);words.setEnabled(false);words.setName("words");
         words.putClientProperty(com.formdev.flatlaf.FlatClientProperties.PLACEHOLDER_TEXT,Say.t(FirstShare.WORDS_HINT));
-        words.getAccessibleContext().setAccessibleName(FirstShare.WORDS_HINT);
+        words.getAccessibleContext().setAccessibleName(Say.t(FirstShare.WORDS_HINT));
         words.setDocument(new javax.swing.text.PlainDocument(){@Override public void insertString(int at,String s,javax.swing.text.AttributeSet a)throws javax.swing.text.BadLocationException{
             if(s!=null&&getLength()+s.length()>Receipt.MOST_WORDS)s=s.substring(0,Math.max(0,Receipt.MOST_WORDS-getLength()));super.insertString(at,s,a);}});
         JPanel body=DesktopUi.column();
         for(Object[] choice:new Object[][]{{quietly,FirstShare.QUIETLY_DOES},{tell,FirstShare.TELL_DOES}}) {
             JRadioButton pick=(JRadioButton)choice[0];pick.setOpaque(false);pick.setFont(DesktopUi.BODY.deriveFont(Font.BOLD));pick.setForeground(DesktopUi.INK);
-            pick.getAccessibleContext().setAccessibleName(pick.getText()+". "+choice[1]);
+            pick.getAccessibleContext().setAccessibleName(pick.getText()+". "+Say.t((String)choice[1]));
             DesktopUi.add(body,pick);
             DesktopUi.Text does=DesktopUi.note((String)choice[1],360,DesktopUi.QUIET,DesktopUi.BODY.deriveFont(13f));does.setBorder(BorderFactory.createEmptyBorder(0,26,0,0));
             does.addMouseListener(new MouseAdapter(){public void mouseClicked(MouseEvent e){pick.doClick();}});
@@ -5317,8 +5359,8 @@ public final class Desktop {
     static String shortWhen(long at) {
         java.time.ZonedDateTime then=java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault());
         boolean today=then.toLocalDate().equals(java.time.LocalDate.now());
-        return (today?"today ":then.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM))+" ")
-            +then.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+        String time=then.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+        return today?Say.t("today at {0}",time):then.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(DesktopUi.locale()))+" "+time;
     }
     static NoteStore.Branch library(){return new NoteStore.Branch(NoteStore.Branch.Kind.LIBRARY,Sharing.EVERYTHING,"","all notes on this PC","",0,0,true);}
     void share(){share(target(),null,null);}
@@ -5409,7 +5451,7 @@ public final class Desktop {
                 boolean removedHere=st!=null&&st.how==NoteStore.Stands.HERE;
                 // Addresses are never shown in place of a person's name.
                 @SuppressWarnings("unchecked") Map<String,String> named=(Map<String,String>)data[4];
-                String called=named.getOrDefault(rule.address,"Paired device");
+                String called=named.getOrDefault(rule.address,Say.t("Paired device"));
                 // A device of mine says whether it has everything; anybody else how they have it, where it is not on this itself.
                 String under=bonds.containsKey(rule.address)?(bonds.get(rule.address)!=null?Say.t("One of your devices, with everything"):Say.t("One of your devices, not given everything"))
                     :removedHere||!inherited?null:rule.scope==Sharing.Scope.LIBRARY?"Through the library it is in":"Through the folder it is in";
@@ -5566,7 +5608,7 @@ public final class Desktop {
         if(bond==null) {
             if(!owner)return roleShown(Sharing.NOTHING_YET,Sharing.NOTHING_YET_DOES);
             JButton role=new JButton(Say.t(Sharing.NOTHING_YET)+"  ▾");role.setFocusPainted(false);role.setToolTipText(Say.t(Sharing.NOTHING_YET_DOES));
-            role.getAccessibleContext().setAccessibleName("What "+name+" may do: "+Sharing.NOTHING_YET+". "+Sharing.NOTHING_YET_DOES);
+            role.getAccessibleContext().setAccessibleName(Say.t("What {0} may do: {1}",name,Say.t(Sharing.NOTHING_YET))+". "+Say.t(Sharing.NOTHING_YET_DOES));
             role.addActionListener(e->{
                 JPopupMenu menu=new JPopupMenu();
                 menu.add(new JRadioButtonMenuItem(DesktopUi.roleLine(Sharing.NOTHING_YET,Sharing.NOTHING_YET_DOES),true));
@@ -5615,7 +5657,7 @@ public final class Desktop {
         if(now!=null&&!shown.contains(now)){shown.add(now);shown.sort((a,b)->b.ordinal()-a.ordinal());}
         for(Sharing.Level level:shown) {
             JRadioButtonMenuItem one=new JRadioButtonMenuItem(DesktopUi.roleLine(level.words(),level.does()),level==now);
-            one.setEnabled(choose!=null&&(give.contains(level)||level==now));one.getAccessibleContext().setAccessibleName(level.words()+". "+level.does());
+            one.setEnabled(choose!=null&&(give.contains(level)||level==now));one.getAccessibleContext().setAccessibleName(Say.t(level.words())+". "+Say.t(level.does()));
             one.addActionListener(a->{if(level!=now)choose.accept(level);});menu.add(one);
         }
         if(round!=null){menu.addSeparator();item(menu,"Writing colour",()->inks(round,name,address));}
@@ -5639,14 +5681,14 @@ public final class Desktop {
         JButton role=new JButton(Say.t(said)+"  ▾");role.setFocusPainted(false);
         String does=now==null?Sharing.REMOVED_HERE_DOES:now.does();
         role.setToolTipText(Say.t(does));
-        role.getAccessibleContext().setAccessibleName("What "+name+" may do: "+said+". "+does);
+        role.getAccessibleContext().setAccessibleName(Say.t("What {0} may do: {1}",name,Say.t(said))+". "+Say.t(does));
         role.addActionListener(e->roleMenu(give,now,choose,null,name,null,ask).show(role,0,role.getHeight()));
         return role;
     }
     /** A role that is not changed here, said quietly, with what it lets them do under the pointer. */
     static JComponent roleShown(String role,String does) {
         DesktopUi.Text said=DesktopUi.quiet(role);said.setToolTipText(does.isEmpty()?null:Say.t(does));
-        said.getAccessibleContext().setAccessibleName(does.isEmpty()?role:role+". "+does);
+        said.getAccessibleContext().setAccessibleName(does.isEmpty()?Say.t(role):Say.t(role)+". "+Say.t(does));
         return said;
     }
     /**

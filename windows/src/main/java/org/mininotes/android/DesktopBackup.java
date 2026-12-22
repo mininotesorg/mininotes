@@ -73,6 +73,9 @@ final class DesktopBackup {
         zip.putNextEntry(new ZipEntry(TEXT));zip.write(text.getBytes(StandardCharsets.UTF_8));zip.closeEntry();
         for(NoteStore.Held one:held) {
             if(Attachment.idOf(Attachment.entry(one.id))==null)throw new IOException("Invalid attachment identifier");
+            // A file whose one copy is in a folder kept on disk is not in the backup: the folder itself is what is backed up
+            // (decision 380e). A restore leaves out a file it has no bytes for.
+            if(store.bytesAt(one.id).isOutside())continue;
             zip.putNextEntry(new ZipEntry(Attachment.entry(one.id)));
             // Plain inside the backup, which is itself sealed when locked: it opens anywhere with its own lock. Unpacked too
             // (decision 112), so a backup is the files' own bytes, as an older build reads them.

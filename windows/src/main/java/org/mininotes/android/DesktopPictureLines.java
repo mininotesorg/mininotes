@@ -322,7 +322,7 @@ final class DesktopPictureLines {
             try {
                 if(file==null||file.bytes<=Attachment.LIMIT) {
                     ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-                    DesktopFiles.copyOut(app.context,app.store.fileFor(id).toPath(),bytes);
+                    DesktopFiles.copyOut(app.context,app.store,id,bytes);
                     byte[] raw=bytes.toByteArray();
                     // Read as an album reads one (DesktopAlbum.large): about the size needed, never a phone's whole 4000 pixels,
                     // and turned as its camera said.

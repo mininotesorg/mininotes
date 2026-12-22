@@ -319,7 +319,7 @@ final class DesktopPrivate {
         JPanel left=new JPanel();left.setLayout(new BoxLayout(left,BoxLayout.Y_AXIS));left.setOpaque(false);
         back.setAlignmentX(Component.LEFT_ALIGNMENT);named.setAlignmentX(Component.LEFT_ALIGNMENT);left.add(back);left.add(named);
         top.add(left,BorderLayout.CENTER);
-        more=DesktopUi.button("⋯",()->moreMenu().show(more,0,more.getHeight()));more.setToolTipText(Say.t("More"));more.getAccessibleContext().setAccessibleName("More");
+        more=DesktopUi.button("⋯",()->moreMenu().show(more,0,more.getHeight()));more.setToolTipText(Say.t("More"));more.getAccessibleContext().setAccessibleName(Say.t("More"));
         JPanel middleRight=new JPanel(new GridBagLayout());middleRight.setOpaque(false);middleRight.add(DesktopUi.actions(more));
         top.add(middleRight,BorderLayout.EAST);
         screen.add(top,BorderLayout.NORTH);
@@ -337,7 +337,7 @@ final class DesktopPrivate {
         middle.add(binPanel,"bin");
         // The same + as Home's, in the same place, the foot on the right (the owner, 2026-10-06: "let's keep the same + at
         // the bottom"; decision 114), over whatever is shown, the bin aside.
-        plus=DesktopHome.round();plus.setToolTipText(Say.t("New note or folder"));plus.getAccessibleContext().setAccessibleName("New");
+        plus=DesktopHome.round();plus.setToolTipText(Say.t("New note or folder"));plus.getAccessibleContext().setAccessibleName(Say.t("New"));
         plus.addActionListener(e->{JPopupMenu menu=plusMenu();Dimension m=menu.getPreferredSize();menu.show(plus,plus.getWidth()-m.width-6,-m.height-2);});
         JLayeredPane room=new JLayeredPane(){
             @Override public void doLayout() {
@@ -362,11 +362,11 @@ final class DesktopPrivate {
         noteView=new JPanel(new BorderLayout());noteView.setBackground(GROUND);
         noteTitle=new JTextField();noteTitle.setFont(DesktopUi.BODY.deriveFont(Font.BOLD,24f));noteTitle.setForeground(DesktopUi.INK);
         noteTitle.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT,Say.t("Untitled"));noteTitle.setBorder(BorderFactory.createEmptyBorder());noteTitle.setBackground(GROUND);
-        noteTitle.getAccessibleContext().setAccessibleName("Note title");
+        noteTitle.getAccessibleContext().setAccessibleName(Say.t("Note title"));
         JPanel titled=new JPanel(new BorderLayout());titled.setOpaque(false);titled.setBorder(BorderFactory.createEmptyBorder(2,42,10,38));titled.add(noteTitle);
         notePage=new Desktop.Paper();notePage.setLineWrap(true);notePage.setWrapStyleWord(true);notePage.setFont(DesktopUi.BODY.deriveFont(18f));
         notePage.setForeground(DesktopUi.INK);notePage.setBackground(GROUND);notePage.setBorder(BorderFactory.createEmptyBorder(12,42,40,38));notePage.setTabSize(4);
-        notePage.getAccessibleContext().setAccessibleName("Private note");
+        notePage.getAccessibleContext().setAccessibleName(Say.t("Private note"));
         undo=new javax.swing.undo.UndoManager();notePage.getDocument().addUndoableEditListener(e->{if(!loading)undo.addEdit(e.getEdit());});
         notePage.registerKeyboardAction(e->{if(undo.canUndo())undo.undo();},KeyStroke.getKeyStroke("control Z"),JComponent.WHEN_FOCUSED);
         notePage.registerKeyboardAction(e->{if(undo.canRedo())undo.redo();},KeyStroke.getKeyStroke("control Y"),JComponent.WHEN_FOCUSED);
@@ -617,9 +617,9 @@ final class DesktopPrivate {
         keep.stop();shown.keepVersion(t.id,System.currentTimeMillis());write();
         List<PrivateSpace.Version> all=shown.versionsOf(t.id);
         if(all.size()<2){DesktopUi.tell(d.frame,"Versions",DesktopUi.note("Versions are kept each time you leave the note after writing in it. There is no older one yet.",360,DesktopUi.INK,DesktopUi.BODY));return;}
-        java.text.DateFormat when=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT);
+        java.text.DateFormat when=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT,DesktopUi.locale());
         PrivateSpace.Version chosen=DesktopUi.pick(d.frame,"Versions","Put an older version back. What the note says now is kept as a version.",all.subList(1,all.size()),
-            v->when.format(new java.util.Date(v.at))+"  ·  "+(Given.firstLine(v.body).isEmpty()?"Empty":Given.firstLine(v.body)),"Put back");
+            v->when.format(new java.util.Date(v.at))+"  ·  "+(Given.firstLine(v.body).isEmpty()?Say.t("Empty"):Given.firstLine(v.body)),"Put back");
         if(chosen==null)return;
         shown.putBackVersion(t.id,chosen,System.currentTimeMillis());notePage.putClientProperty("note",null);write();draw();
     }
@@ -884,7 +884,7 @@ final class DesktopPrivate {
         char echo=field.getEchoChar();
         JButton button=new JButton(new Eye(20,14,false));
         button.putClientProperty(FlatClientProperties.BUTTON_TYPE,FlatClientProperties.BUTTON_TYPE_BORDERLESS);
-        button.setFocusable(false);button.setToolTipText(Say.t("Hold to show the password"));button.getAccessibleContext().setAccessibleName("Show the password");
+        button.setFocusable(false);button.setToolTipText(Say.t("Hold to show the password"));button.getAccessibleContext().setAccessibleName(Say.t("Show the password"));
         button.getModel().addChangeListener(e->{boolean down=button.getModel().isPressed();field.setEchoChar(down?(char)0:echo);button.setIcon(new Eye(20,14,down));});
         return button;
     }
@@ -922,10 +922,10 @@ final class DesktopPrivate {
             super(null);setOpaque(false);thing=t;this.bin=bin;
             int inside=t.folder?shown.in(t.id).size():0;
             face=new NoteStore.Branch(t.folder?NoteStore.Branch.Kind.COLLECTION:NoteStore.Branch.Kind.PAGE,t.id,t.parent,t.name(),
-                t.folder?(inside==1?"1 thing":inside+" things"):"",0,0,t.folder,t.colour);
+                t.folder?(inside==1?Say.t("1 thing"):Say.t("{0} things",inside)):"",0,0,t.folder,t.colour);
             face.tone=t.tone;
             setFocusable(true);setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            getAccessibleContext().setAccessibleName((t.folder?"Folder ":"Note ")+t.name()+(bin?". In the bin.":""));
+            getAccessibleContext().setAccessibleName(t.folder?(bin?Say.t("The folder {0}. In the bin.",t.name()):Say.t("The folder {0}",t.name())):(bin?Say.t("The note {0}. In the bin.",t.name()):Say.t("The note {0}",t.name())));
             addMouseListener(new MouseAdapter(){
                 @Override public void mouseEntered(MouseEvent e){over=true;repaint();}
                 @Override public void mouseExited(MouseEvent e){over=false;repaint();}

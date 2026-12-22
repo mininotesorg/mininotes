@@ -190,9 +190,9 @@ final class DesktopDrops {
         static final Aim BOXED=new Aim(BOX,null,null,null,null);
         /** The one line the bar says while they are held over it. */
         String hint(boolean readOnly) {
-            if(does==BOX)return "Drop to send to a device";
-            if(does==KEEP)return NoteStore.home(note)?"Drop to keep on Home":Say.t("Drop to keep with “{0}”",name);
-            return readOnly?"This note is read only here":Say.t("Drop to attach to “{0}”",name);
+            if(does==BOX)return Say.t("Drop to send to a device");
+            if(does==KEEP)return NoteStore.home(note)?Say.t("Drop to keep on Home"):Say.t("Drop to keep with “{0}”",name);
+            return readOnly?Say.t("This note is read only here"):Say.t("Drop to attach to “{0}”",name);
         }
     }
 
@@ -484,7 +484,7 @@ final class DesktopDrops {
     }
 
     private static final java.time.format.DateTimeFormatter WHEN=java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm");
-    private static String when(long at){return WHEN.format(java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()));}
+    private static String when(long at){return WHEN.withLocale(DesktopUi.locale()).format(java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()));}
 
     /**
      * ⋯ → Sent files: what this PC sent to others, the newest first, each with where it stands and a button to stop it or

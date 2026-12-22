@@ -119,6 +119,16 @@ final class DesktopFiles {
     /** Windows will not take some characters a phone's file name can hold - a recording's 14:05 among them - so a copy written out swaps them. */
     static String onDisk(String name){return Attachment.named(name).replace(':','.').replaceAll("[\\\\/*?\"<>|]","_");}
 
+    /**
+     * A kept file's own bytes, written out, from wherever they are (NoteStore.bytesAt): the app's folder, or the file outside
+     * that is its one copy in a folder kept on disk (decision 380e), which says plainly when its drive is not connected.
+     */
+    static void copyOut(Context context,NoteStore store,String id,OutputStream out) throws IOException {
+        NoteStore.Where at=store.bytesAt(id);
+        if(at.isOutside()){store.copyOutside(at,out);return;}
+        copyOut(context,at.inside().toPath(),out);
+    }
+
     /** A kept file's own bytes, written out: opened on the way if it is sealed, unpacked if it is packed (decision 112). */
     static void copyOut(Context context,Path kept,OutputStream out) throws IOException {
         Shrink.Unpacking plain=Shrink.unpacking(out);
@@ -132,8 +142,10 @@ final class DesktopFiles {
 
     /** Every attachment, and every file received on its own, sealed (lock on) or opened (lock off), each replaced whole, never left half done. */
     static void every(NoteStore store,byte[] key,boolean seal) throws IOException {
-        for(NoteStore.Held held:store.everyFileKept()) {
-            Path file=store.fileFor(held.id).toPath();
+        List<Path> all=new java.util.ArrayList<>();
+        // And a version waiting in the holding folder for a file whose one copy is outside (decision 380e), sealed as it came.
+        for(NoteStore.Held held:store.everyFileKept()){all.add(store.fileFor(held.id).toPath());all.add(store.holdingFor(held.id).toPath());}
+        for(Path file:all) {
             if(!Files.isRegularFile(file)||sealed(file)==seal)continue;
             Path next=file.resolveSibling(file.getFileName()+".next");
             try(InputStream in=new BufferedInputStream(Files.newInputStream(file));OutputStream out=new BufferedOutputStream(Files.newOutputStream(next))) {

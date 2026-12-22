@@ -256,21 +256,23 @@ final class Integritas {
 
     /** Everything kept of a stamp, to copy: plain lines anybody can check against Minima. */
     static String details(NoteStore.StampRow s) {
+        // Each line one template in the language in use (the owner reads it before passing it on); the values as they are.
         StringBuilder all=new StringBuilder();
-        all.append(s.name().isEmpty()?"Untitled":s.name()).append(" (").append(s.note()?"note":"file").append(")\n");
+        String name=s.name().isEmpty()?Say.t("Untitled"):s.name();
+        all.append(s.note()?Say.t("{0} (note)",name):Say.t("{0} (file)",name)).append('\n');
         all.append("SHA-256: ").append(s.hash()).append('\n');
-        all.append("Stamped: ").append(java.time.Instant.ofEpochMilli(s.at())).append('\n');
-        if(!s.request().isEmpty())all.append("Integritas request: ").append(s.request()).append('\n');
-        if(!s.address().isEmpty())all.append("Minima address: ").append(s.address()).append('\n');
+        all.append(Say.t("Stamped: {0}",java.time.Instant.ofEpochMilli(s.at()))).append('\n');
+        if(!s.request().isEmpty())all.append(Say.t("Integritas request: {0}",s.request())).append('\n');
+        if(!s.address().isEmpty())all.append(Say.t("Minima address: {0}",s.address())).append('\n');
         if(s.confirmed()) {
-            all.append("Block: ").append(s.block()).append('\n');
-            if(!s.recorded().isEmpty())all.append("Recorded on Minima: ").append(s.recorded()).append('\n');
-            if(!s.txpow().isEmpty())all.append("Transaction (txpow): ").append(s.txpow()).append('\n');
-            if(!s.tx().isEmpty())all.append("Transaction id: ").append(s.tx()).append('\n');
-            if(txpowLink(s.txpow())!=null)all.append("Minima Explorer: ").append(txpowLink(s.txpow())).append('\n');
-            if(!s.nft().isEmpty())all.append("NFT coin id: ").append(s.nft()).append('\n');
-            if(txpowLink(s.nftTx())!=null)all.append("NFT on the Minima Explorer: ").append(txpowLink(s.nftTx())).append('\n');
-        } else all.append("State: ").append(s.waiting()?"waiting for Minima":"not found on Minima yet").append('\n');
+            all.append(Say.t("Block: {0}",s.block())).append('\n');
+            if(!s.recorded().isEmpty())all.append(Say.t("Recorded on Minima: {0}",s.recorded())).append('\n');
+            if(!s.txpow().isEmpty())all.append(Say.t("Transaction (txpow): {0}",s.txpow())).append('\n');
+            if(!s.tx().isEmpty())all.append(Say.t("Transaction id: {0}",s.tx())).append('\n');
+            if(txpowLink(s.txpow())!=null)all.append(Say.t("Minima Explorer: {0}",txpowLink(s.txpow()))).append('\n');
+            if(!s.nft().isEmpty())all.append(Say.t("NFT coin id: {0}",s.nft())).append('\n');
+            if(txpowLink(s.nftTx())!=null)all.append(Say.t("NFT on the Minima Explorer: {0}",txpowLink(s.nftTx()))).append('\n');
+        } else all.append(Say.t(s.waiting()?"State: waiting for Minima":"State: not found on Minima yet")).append('\n');
         return all.toString().trim();
     }
 

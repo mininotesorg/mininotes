@@ -96,6 +96,9 @@
         <!-- The Backup page's backups, made when their time comes (decision 329). -->
         <service android:name=".PhoneBackupJob" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- The look at folders kept on this phone while Mininotes is closed, every 15 minutes (decision 380b). -->
+        <service android:name=".PhoneMirrorJob" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".Listening" android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
         <!-- Where the transport addresses its replies. Exported because it names this class, and it holds

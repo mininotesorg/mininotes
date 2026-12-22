@@ -371,7 +371,7 @@ final class BoxLayer extends FrameLayout {
         }});
         look(view);
         view.setText(words);
-        view.setContentDescription(words);
+        view.setContentDescription(Say.t("{0}",words));
         host.watch(view);
         view.setOnEditorActionListener((v,action,event)->{
             boolean enter=event!=null&&event.getKeyCode()==android.view.KeyEvent.KEYCODE_ENTER;
@@ -397,7 +397,7 @@ final class BoxLayer extends FrameLayout {
             }
             @Override public void afterTextChanged(Editable e) {
                 if(quiet)return;
-                view.setContentDescription(e.toString());
+                view.setContentDescription(Say.t("{0}",e.toString()));
                 dirty=true;
                 host.changed();
             }
@@ -488,7 +488,7 @@ final class BoxLayer extends FrameLayout {
         v.setTextColor(0);v.setHintTextColor(0);v.setHighlightColor(0);
         // Its line is its words still, so it is kept as any box; unseen, and never slid about inside the picture.
         v.setMovementMethod(null);v.setTextSize(TypedValue.COMPLEX_UNIT_PX,1);
-        v.setContentDescription(p.words);
+        v.setContentDescription(Say.t("{0}",p.words));
         v.setClickable(true);
         // A finger on the picture slides the page under it as anywhere else: what it does is handed to the page, but for a
         // plain tap, which is the picture's own.

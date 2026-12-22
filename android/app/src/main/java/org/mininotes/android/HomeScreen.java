@@ -370,7 +370,7 @@ final class HomeScreen {
         place(1f,0,0);
         showFoot();
         if(dots!=null)dots.invalidate();
-        if(gridScroll!=null)gridScroll.announceForAccessibility(said(pageX,pageY));
+        if(gridScroll!=null)gridScroll.announceForAccessibility(Say.t(said(pageX,pageY)));
     }
 
     /** Every page at once, each whole in its frame: a tap goes into one (decisions 45, 51). Home's menu, All pages. */
@@ -624,7 +624,7 @@ final class HomeScreen {
             world.addView(empty,0,spot);
             places.put(one,empty);
         }
-        if(gridScroll!=null)gridScroll.announceForAccessibility("Picked up "+said(q[0],q[1]).toLowerCase(java.util.Locale.ROOT)+". Let go on another place.");
+        if(gridScroll!=null)gridScroll.announceForAccessibility(Say.t("Picked up: {0}. Let go on another place.",said(q[0],q[1])));
     }
 
     /** The carried page under the finger, and the place it would go lit. */
@@ -700,15 +700,19 @@ final class HomeScreen {
         return best;
     }
 
-    /** Where a page lies, in words: "The main page", "Page one to the right", "Page two up, one to the left". */
+    /**
+     * Where a page lies, in words of the app's language: "The main page", "Page 1 to the right", "Page 2 up, 1 to the left".
+     * Each is one whole phrase of the lists, the counts its {0} and {1}, as on the PC (DesktopPages.said): glued English
+     * ("Page "+"one"+" up") stayed English in every language.
+     */
     static String said(int x,int y) {
-        if(x==0&&y==0)return "The main page";
-        List<String> parts=new ArrayList<>();
-        if(y!=0)parts.add(count(y)+(y<0?" up":" down"));
-        if(x!=0)parts.add(count(x)+(x<0?" to the left":" to the right"));
-        return "Page "+TextUtils.join(", ",parts);
+        if(x==0&&y==0)return Say.t("The main page");
+        int across=Math.abs(x),down=Math.abs(y);
+        if(x==0)return y<0?Say.t("Page {0} up",down):Say.t("Page {0} down",down);
+        if(y==0)return x<0?Say.t("Page {0} to the left",across):Say.t("Page {0} to the right",across);
+        if(y<0)return x<0?Say.t("Page {0} up, {1} to the left",down,across):Say.t("Page {0} up, {1} to the right",down,across);
+        return x<0?Say.t("Page {0} down, {1} to the left",down,across):Say.t("Page {0} down, {1} to the right",down,across);
     }
-    private static String count(int n){int m=Math.abs(n);return m==1?"one":m==2?"two":m==3?"three":String.valueOf(m);}
 
     /** Something just made with + on the page in view: it stands on that page once Home has read it (decision 46). */
     void placeNew(String id){if(!onCentre())placeNext.put(id,new int[]{seenPageX(),seenPageY()});}
@@ -1012,12 +1016,19 @@ final class HomeScreen {
         plus.setOnClickListener(v->{
             // An album's + adds pictures first (decision 217): several from the phone's picker at once, or one from the camera.
             String in=where.get();
-            if(in!=null&&!NoteStore.home(in)&&!MainActivity.takesNew(in)&&a.store.album(in)){a.heldMenu(v,null,"Add photos…",(Runnable)()->a.addPhotos(in),
-                "Take a photo",(Runnable)()->a.takePhoto(in),null,"Note",(Runnable)()->newNote(in),"Folder",(Runnable)()->newCollection(in),
-                "Record a note",(Runnable)()->recordNote(in),"From this device…",(Runnable)()->a.fromThisDevice(in),"Paste",(Runnable)()->a.pasteInto(in),null,"From another device…",(Runnable)a::addFromSomeone);return;}
-            a.heldMenu(v,null,"Note",(Runnable)()->newNote(where.get()),"Folder",(Runnable)()->newCollection(where.get()),
-            "Take a photo",(Runnable)()->a.takePhoto(where.get()),"Record a note",(Runnable)()->recordNote(where.get()),
-            "From this device…",(Runnable)()->a.fromThisDevice(where.get()),"Paste",(Runnable)()->a.pasteInto(where.get()),null,"From another device…",(Runnable)a::addFromSomeone);});
+            boolean album=in!=null&&!NoteStore.home(in)&&!MainActivity.takesNew(in)&&a.store.album(in);
+            List<Object> rows=new ArrayList<>();
+            if(album)rows.addAll(java.util.Arrays.asList("Add photos…",(Runnable)()->a.addPhotos(in),"Take a photo",(Runnable)()->a.takePhoto(in),null,
+                "Note",(Runnable)()->newNote(in),"Folder",(Runnable)()->newCollection(in),"Record a note",(Runnable)()->recordNote(in)));
+            else rows.addAll(java.util.Arrays.asList("Note",(Runnable)()->newNote(in),"Folder",(Runnable)()->newCollection(in),
+                "Take a photo",(Runnable)()->a.takePhoto(in),"Record a note",(Runnable)()->recordNote(in)));
+            rows.addAll(java.util.Arrays.asList("From this device…",(Runnable)()->a.fromThisDevice(in)));
+            // A folder of this phone, not taken in but kept in step where it is, made here (the owner, 2026-12-22: "in + here, I
+            // should be able to add a folder, not importing it in the app but simply mirroring it").
+            if(a.mirror!=null&&(in==null||!MainActivity.takesNew(in))&&a.mirror.maySyncInto(in))
+                rows.addAll(java.util.Arrays.asList("Sync a folder of this phone…",(Runnable)()->a.mirror.syncFolderOfThisPhone(in)));
+            rows.addAll(java.util.Arrays.asList("Paste",(Runnable)()->a.pasteInto(in),null,"From another device…",(Runnable)a::addFromSomeone));
+            a.heldMenu(v,null,rows.toArray());});
         return plus;
     }
 
@@ -1040,7 +1051,7 @@ final class HomeScreen {
         field.setColor(a.CARD);field.setCornerRadius(a.dp(24));field.setStroke(Math.max(1,a.dp(1)),a.LINE);
         search.setBackground(field);
         search.setForeground(a.getDrawable(a.touchFeedback()));
-        search.setContentDescription("Search notes, folders and files");
+        search.setContentDescription(Say.t("Search notes, folders and files"));
         search.setOnClickListener(v->a.searching());
         return search;
     }
@@ -1125,7 +1136,7 @@ final class HomeScreen {
             if(homeMark!=null)a.askOwed(homeMark,home());
             if(newMark!=null){Integer many=(Integer)got.get("newHere");int n=many==null?0:many;
                 newMark.setText(n>1?Say.t("new")+" · "+n:Say.t("new"));newMark.setVisibility(n>0?View.VISIBLE:View.GONE);
-                newMark.setContentDescription(n==1?"One thing is new. Tap to see it.":n+" things are new. Tap to see them.");}
+                newMark.setContentDescription(Say.t(n==1?"One thing is new. Tap to see it.":"{0} things are new. Tap to see them.",n));}
         },e->a.alert(MainActivity.READ_FAILED));
     }
 
@@ -1487,7 +1498,7 @@ final class HomeScreen {
         tile.setBackgroundResource(a.touchFeedback());
         if(where==Where.AWAY) {
             final boolean bin=folder.inBin();
-            tile.setContentDescription(branch.name+", "+branch.detail+". Tap to put it back"+(bin?" or delete it for good":""));
+            tile.setContentDescription(Say.t(bin?"{0}, {1}. Tap to put it back or delete it for good":"{0}, {1}. Tap to put it back",branch.name,Say.t(branch.detail)));
             tile.setTag(branch);
             tile.setOnClickListener(v->a.awaySheet(v,branch,bin));
             // In the bin, held and moved it is carried out, to be put back where it is let go (decision 369); held still, the
@@ -1496,7 +1507,9 @@ final class HomeScreen {
             else tile.setOnLongClickListener(v->{a.awaySheet(v,branch,bin);return true;});
             return tile;
         }
-        tile.setContentDescription(said(branch));
+        // Kept on this phone too: what its mark says (decision 379), after the rest, as each other mark is said.
+        String kept=a.mirror==null?null:a.mirror.markWords(branch);
+        tile.setContentDescription(kept==null?Say.t(said(branch)):Say.t("{0}, {1}",Say.t(said(branch)),kept));
         // A share that waits is an icon like any other. The tap decides: Accept, Refuse, See sender (decision 127).
         tile.setOnClickListener(v->{if(branch.asking)a.arrival(v,branch);else opened(branch,where);});
         a.grabbable(tile,branch);
@@ -1582,6 +1595,15 @@ final class HomeScreen {
             corner.setMargins(0,0,-a.dp(6),-a.dp(6));
             over.addView(disc,corner);
         }
+        // Kept on this phone too (decision 379): its mark on the lower right, as the PC's badge; where a stamp is there, on
+        // the lower left, unless the timer is.
+        View onPhone=a.mirror==null?null:a.mirror.mark(branch,a.dp(22));
+        boolean stampThere=branch.kind==NoteStore.Branch.Kind.FILE&&branch.stamped!=NoteStore.Branch.STAMP_NONE;
+        if(onPhone!=null&&!(stampThere&&starred&&branch.temporary)) {
+            FrameLayout.LayoutParams corner=new FrameLayout.LayoutParams(a.dp(22),a.dp(22),Gravity.BOTTOM|(stampThere?Gravity.START:Gravity.END));
+            corner.setMargins(stampThere?-a.dp(6):0,0,stampThere?0:-a.dp(6),-a.dp(6));
+            over.addView(onPhone,corner);
+        }
         over.setClipChildren(false);over.setClipToPadding(false);
         return over;
     }
@@ -1636,7 +1658,7 @@ final class HomeScreen {
         name.setPadding(0,a.dp(6),0,0);
         tile.addView(name,new LinearLayout.LayoutParams(-1,-2));
         tile.setBackgroundResource(a.touchFeedback());
-        tile.setContentDescription(said(place));
+        tile.setContentDescription(Say.t(said(place)));
         tile.setOnClickListener(v->opened(place,Where.HOME));
         a.grabbable(tile,place);
         return tile;
@@ -1767,27 +1789,34 @@ final class HomeScreen {
     /** The bin, as Home shows it, with how many things are in it. */
     static NoteStore.Branch bin(int count){return place(NoteStore.Branch.Kind.BIN,NoteStore.BIN,"Bin",count);}
     private static NoteStore.Branch place(NoteStore.Branch.Kind kind,String id,String name,int count) {
-        return new NoteStore.Branch(kind,id,Sharing.EVERYTHING,name,count<=0?"":count==1?"1 thing":count+" things",0,0,true);
+        return new NoteStore.Branch(kind,id,Sharing.EVERYTHING,name,count<=0?"":count==1?Say.t("1 thing"):Say.t("{0} things",count),0,0,true);
     }
 
     /** What a screen reader says for an icon: what tapping it does, and what else is true of it. */
     static String said(NoteStore.Branch branch) {
         switch(branch.kind) {
-            case FAVOURITES: return "Open Favourites, the favourites that are not in the dock";
-            case ARCHIVE: return "Open the archive, "+(branch.detail.isEmpty()?"empty":branch.detail);
-            case BIN: return "Open the bin, "+(branch.detail.isEmpty()?"empty":branch.detail);
-            case TOOLS: return "Open Tools: the archive, the bin, Temp and Recent";
-            case TEMP: return "Open Temp, "+(branch.detail.isEmpty()?"empty":branch.detail+" to be gone");
-            case RECENT: return "Open Recent, what was opened lately";
-            case SHARED: return "Open Shared with me, the files people share with you"+(branch.detail.isEmpty()?"":", "+branch.detail+" waiting for you");
-            case MESSAGES: return "Open the Inbox, brief messages with the people you are paired with"+(branch.detail.isEmpty()?"":", "+branch.detail+" not read");
-            case OPEN: return "What is open, "+(branch.detail.isEmpty()?"nothing":branch.detail);
-            case WAITING: return branch.name+": "+branch.detail;
+            case FAVOURITES: return Say.t("Open Favourites, the favourites that are not in the dock");
+            case ARCHIVE: return branch.detail.isEmpty()?Say.t("Open the archive, empty"):Say.t("Open the archive, {0}",Say.t(branch.detail));
+            case BIN: return branch.detail.isEmpty()?Say.t("Open the bin, empty"):Say.t("Open the bin, {0}",Say.t(branch.detail));
+            case TOOLS: return Say.t("Open Tools: the archive, the bin, Temp and Recent");
+            case TEMP: return branch.detail.isEmpty()?Say.t("Open Temp, empty"):Say.t("Open Temp, {0} to be gone",Say.t(branch.detail));
+            case RECENT: return Say.t("Open Recent, what was opened lately");
+            case SHARED: return branch.detail.isEmpty()?Say.t("Open Shared with me, the files people share with you")
+                :Say.t("Open Shared with me, the files people share with you, {0} waiting for you",Say.t(branch.detail));
+            case MESSAGES: return branch.detail.isEmpty()?Say.t("Open the Inbox, brief messages with the people you are paired with")
+                :Say.t("Open the Inbox, brief messages with the people you are paired with, {0} not read",Say.t(branch.detail));
+            case OPEN: return branch.detail.isEmpty()?Say.t("What is open, nothing"):Say.t("What is open, {0}",Say.t(branch.detail));
+            case WAITING: return Say.t("{0}: {1}",branch.name,Say.t(branch.detail));
             default:
         }
-        String open=branch.kind==NoteStore.Branch.Kind.FILE?"Open the file "+branch.name+", "+branch.detail
-            :branch.holds?"Open the folder "+branch.name:"Open the note "+branch.name;
-        return open+(branch.kept?", a favourite":"")+(branch.temporary?", temporary":"")+(branch.fresh?", new":"")+(branch.uploading?", uploading":"");
+        // The name, then each thing true of it, each its own phrase of the lists (the order they were said in).
+        String said=branch.kind==NoteStore.Branch.Kind.FILE?Say.t("Open the file {0}, {1}",branch.name,Say.t(branch.detail))
+            :branch.holds?Say.t("Open the folder {0}",branch.name):Say.t("Open the note {0}",branch.name);
+        if(branch.kept)said=Say.t("{0}, {1}",said,Say.t("a favourite"));
+        if(branch.temporary)said=Say.t("{0}, {1}",said,Say.t("temporary"));
+        if(branch.fresh)said=Say.t("{0}, {1}",said,Say.t("new"));
+        if(branch.uploading)said=Say.t("{0}, {1}",said,Say.t("uploading"));
+        return said;
     }
 
     /**
@@ -1953,21 +1982,27 @@ final class HomeScreen {
         // New here, not opened yet: what it is, then what to do with it, first (the owner, 2026-10-16).
         if(kept!=null&&kept.fresh) {
             sheet.heading(Say.t("New · {0}",Attachment.size(kept.bytes)));
-            if(!standing.from.isEmpty())sheet.row("From "+standing.fromName+" · "+a.shortWhen(standing.at),()->a.aboutSharing(file));
+            if(!standing.from.isEmpty())sheet.row(Say.t("From {0} · {1}",standing.fromName,a.shortWhen(standing.at)),()->a.aboutSharing(file));
             sheet.row("Keep it here",()->a.background.submit(()->{a.store.opened(file.id);return null;},done->{a.toast("Kept here");a.refresh();},e->a.alert(MainActivity.READ_FAILED)));
-            sheet.row("Move to…",()->{a.carrying=file;a.browse();});
+            sheet.row("Move to…",()->{a.copying=false;a.carrying=file;a.browse();});
+            // Copy to… beside Move to…, as everywhere Move to… is (decision 379).
+            sheet.row("Copy to…",()->{a.copying=true;a.carrying=file;a.browse();});
             sheet.row("Move to bin",()->a.putAway(file,true));
             sheet.line();
         }
         // Who sent it, first, and the box that says where every device stands with it (the owner, 2026-10-05).
         if(!standing.from.isEmpty()&&(kept==null||!kept.fresh)) {
-            sheet.row("From "+standing.fromName+" · "+a.shortWhen(standing.at),()->a.aboutSharing(file));
+            sheet.row(Say.t("From {0} · {1}",standing.fromName,a.shortWhen(standing.at)),()->a.aboutSharing(file));
             sheet.line();
         }
+        // Changed on this phone and in Mininotes: which version to keep, before Open, as on the PC (FOLDER-SCREENS.md, section 7).
+        if(a.mirror!=null&&a.mirror.asks(file.id))sheet.row("Which version to keep…",()->a.mirror.askWhich(file.id,file.name,true));
         // One Open, named by the app it opens in, and Open with… to pick another (the owner, 2026-10-15: "we should have only
         // one open, once open we can decide to modify or not").
         sheet.row("Open",kept==null?null:a.openLine(kept),()->openFile(file));
         sheet.row("Open with…",()->withHeld(file,a::openFileWith));
+        // Kept in a folder on this phone too: that folder, in the phone's Files, as Show in Explorer on the PC.
+        if(a.mirror!=null&&a.mirror.keptHere(file.id))sheet.row("Show in Files",()->a.mirror.showInFiles(file.id));
         // Written in like a note, by whoever may (decision 93): the same file, by the same id, for everybody who has it.
         if(changes) {
             sheet.row("Rename…",()->a.renameFile(file));
@@ -1989,13 +2024,15 @@ final class HomeScreen {
         else sheet.row("Stamp on Minima…",()->withHeld(file,held->PhoneStamp.thing(a,held.id,false)));
         sheet.row("Send to a device…",()->a.chooseDevice(Collections.singletonList(Lending.of(file.id)),new ArrayList<>()));
         sheet.row("Put in a note…",()->withHeld(file,held->a.putInNote(loose(held))));
-        sheet.row("Move to…",()->{a.carrying=file;a.browse();});
+        sheet.row("Move to…",()->{a.copying=false;a.carrying=file;a.browse();});
+        // An ordinary copy, put down the way Move to… puts it (decision 379): into a folder kept outside, written out there too.
+        sheet.row("Copy to…",()->{a.copying=true;a.carrying=file;a.browse();});
         // Shared like a note, with its own people and roles (decision 92): the same box a note's Share… opens.
         sheet.row("Share…",()->a.aboutSharing(file));
         // A file in the places a note can be in (decision 87): Favourites, Temp, the archive and the bin.
         sheet.row(starred?"Remove from favourites":"Add to favourites",()->a.background.submit(()->{a.store.keepToHand(NoteStore.Branch.Kind.FILE,file.id,!starred);return null;},
             done->{a.toast(starred?"Not a favourite":"A favourite");a.refresh();},e->a.alert("Could not change that. Nothing was changed.")));
-        sheet.row(until>0?Say.t("Temporary · {0}",NoteStore.goneIn(until,System.currentTimeMillis()).toLowerCase(java.util.Locale.ROOT)):"Temporary…",()->a.temporaryBox(file));
+        sheet.row(until>0?Say.t("Temporary · {0}",Say.t(NoteStore.goneIn(until,System.currentTimeMillis()))):"Temporary…",()->a.temporaryBox(file));
         sheet.line();
         sheet.row("Archive",()->a.putAway(file,false));
         sheet.row("Move to bin",()->a.putAway(file,true));
@@ -2354,7 +2391,7 @@ final class HomeScreen {
             target.addView(face,new LinearLayout.LayoutParams(a.dp(28),a.dp(28)));
             TextView name=a.label(said,MainActivity.QUIET,a.INK);name.setGravity(Gravity.CENTER);name.setSingleLine(true);
             target.addView(name,new LinearLayout.LayoutParams(-2,-2));
-            target.setContentDescription(said);
+            target.setContentDescription(Say.t(said));
             strip.addView(target,new LinearLayout.LayoutParams(0,-2,1));targets.add(target);
         }
         // In the bar just above Home's rows, centred, leaving the rows free to drop on: carried past it - above it or beside it
@@ -2747,7 +2784,7 @@ final class HomeScreen {
             }
             in.drawn.put(carried.id,at.clone());in.icons.put(carried.id,a.lifted);in.things.put(carried.id,carried);
             final List<NoteStore.Branch> lines=new ArrayList<>(in.lines);
-            a.background.submit(()->{writeHome(lines,spots);return null;},done->{if(!onCentre())a.toast("Moved to "+said(pageX,pageY).toLowerCase(java.util.Locale.ROOT));refresh();},
+            a.background.submit(()->{writeHome(lines,spots);return null;},done->{if(!onCentre())a.toast(Say.t("Moved to {0}",said(pageX,pageY)));refresh();},
                 e->{a.alert("Could not put that there. Nothing was changed.");refresh();});
             return;
         }

@@ -79,7 +79,7 @@ final class DesktopFaces {
                 g.drawImage(picture,x+(s-w)/2,(s-h)/2,w,h,null);g.dispose();
             }
         };
-        shown.getAccessibleContext().setAccessibleName("Picture");
+        shown.getAccessibleContext().setAccessibleName(Say.t("Picture"));
         return shown;
     }
 }

@@ -257,7 +257,7 @@ public final class Listening extends Service {
             .setContentText(Say.t("So a note can arrive while the pad is closed."))
             .setContentIntent(opening(this,""))
             .setOngoing(true).setShowWhen(false)
-            .addAction(new Notification.Action.Builder(null,"Stop listening",stop).build())
+            .addAction(new Notification.Action.Builder(null,Say.t("Stop listening"),stop).build())
             .build();
     }
 
@@ -373,16 +373,16 @@ public final class Listening extends Service {
     private static void channels(Context app) {
         NotificationManager all=app.getSystemService(NotificationManager.class);
         if(all==null)return;
-        NotificationChannel staying=new NotificationChannel(STAYING,"Listening for notes",
+        NotificationChannel staying=new NotificationChannel(STAYING,Say.t("Listening for notes"),
             NotificationManager.IMPORTANCE_LOW);
-        staying.setDescription("Shown for as long as the pad is listening while closed.");
+        staying.setDescription(Say.t("Shown for as long as the pad is listening while closed."));
         staying.setShowBadge(false);
-        NotificationChannel arrived=new NotificationChannel(ARRIVED,"A note arrived",
+        NotificationChannel arrived=new NotificationChannel(ARRIVED,Say.t("A note arrived"),
             NotificationManager.IMPORTANCE_LOW);
-        arrived.setDescription("Somebody shared a note with you, or wrote in one you share.");
-        NotificationChannel alarm=new NotificationChannel(ALARM,"A help request",
+        arrived.setDescription(Say.t("Somebody shared a note with you, or wrote in one you share."));
+        NotificationChannel alarm=new NotificationChannel(ALARM,Say.t("A help request"),
             NotificationManager.IMPORTANCE_HIGH);
-        alarm.setDescription("Somebody you share with sent a help request from Mininotes.");
+        alarm.setDescription(Say.t("Somebody you share with sent a help request from Mininotes."));
         NotificationChannel shared=new NotificationChannel(SHARED_CHANNEL,Say.t("Shared with you"),NotificationManager.IMPORTANCE_DEFAULT);
         shared.setDescription(Say.t("Somebody, or another device of yours, shared something with you."));
         all.createNotificationChannel(shared);

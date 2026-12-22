@@ -67,7 +67,7 @@ final class DesktopDragOut {
                 for(NoteStore.Branch one:this.things) {
                     NoteStore.Held held=pad.store.file(one.id);if(held==null)continue;
                     Path copy=free(room,held.name);
-                    try(OutputStream out=Files.newOutputStream(copy)){DesktopFiles.copyOut(pad.context,pad.store.fileFor(held.id).toPath(),out);}
+                    try(OutputStream out=Files.newOutputStream(copy)){DesktopFiles.copyOut(pad.context,pad.store,held.id,out);}
                     made.add(copy.toFile());
                 }
                 return made;

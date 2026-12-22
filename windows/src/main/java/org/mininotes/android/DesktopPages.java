@@ -137,15 +137,19 @@ final class DesktopPages extends JComponent {
         g.dispose();
     }
 
-    /** Where a page lies, in words: "The main page", "Page one to the right", "Page two up, one to the left". */
+    /**
+     * Where a page lies, in words of the app's language: "The main page", "Page 1 to the right", "Page 2 up, 1 to the left".
+     * Each is one whole phrase of the lists, the counts its {0} and {1}: glued English ("Page "+"one"+" up") stayed English
+     * in every language.
+     */
     static String said(int x,int y) {
-        if(x==0&&y==0)return "The main page";
-        List<String> parts=new ArrayList<>();
-        if(y!=0)parts.add(count(y)+(y<0?" up":" down"));
-        if(x!=0)parts.add(count(x)+(x<0?" to the left":" to the right"));
-        return "Page "+String.join(", ",parts);
+        if(x==0&&y==0)return Say.t("The main page");
+        int across=Math.abs(x),down=Math.abs(y);
+        if(x==0)return y<0?Say.t("Page {0} up",down):Say.t("Page {0} down",down);
+        if(y==0)return x<0?Say.t("Page {0} to the left",across):Say.t("Page {0} to the right",across);
+        if(y<0)return x<0?Say.t("Page {0} up, {1} to the left",down,across):Say.t("Page {0} up, {1} to the right",down,across);
+        return x<0?Say.t("Page {0} down, {1} to the left",down,across):Say.t("Page {0} down, {1} to the right",down,across);
     }
-    private static String count(int n){int m=Math.abs(n);return m==1?"one":m==2?"two":m==3?"three":String.valueOf(m);}
 
     /**
      * The dots under Home's grid, where there is more than one page: one for each page there is, where it lies, the one in

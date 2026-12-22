@@ -66,7 +66,7 @@ public class DesktopPagesTest {
             assertEquals("kept on that page",Layout.page(1,0),ideas.page);assertEquals(Layout.cell(1,2),ideas.cell);
             SwingUtilities.invokeAndWait(()->{
                 assertEquals("that page there now",2,Layout.active(grid.spots()).size());
-                assertTrue(pad.status.getText(),pad.status.getText().startsWith("Moved to page one to the right"));
+                assertTrue(pad.status.getText(),pad.status.getText().startsWith("Moved: Page 1 to the right"));
                 Rectangle seen=grid.getVisibleRect();
                 assertTrue("Ideas is in view",seen.intersects(tile(grid,"Ideas").getBounds()));
                 assertFalse("the others are on the main page",seen.intersects(tile(grid,"Shopping").getBounds()));
@@ -144,8 +144,8 @@ public class DesktopPagesTest {
             Point above=onEdt(()->{Point p=new Point(12,-12);SwingUtilities.convertPointToScreen(p,home.scroll);return p;});
             SwingUtilities.invokeAndWait(()->{carryAt(pad,tile(grid,"Bills"),above);
                 assertTrue(pad.status.getText(),pad.status.getText().startsWith("Hold here for the page above"));});
-            await(()->onEdt(()->grid.pageY)==-1&&onEdt(()->grid.pageX)==0&&onEdt(()->pad.status.getText()).startsWith("Page one up now"));
-            SwingUtilities.invokeAndWait(()->assertTrue(pad.status.getText(),pad.status.getText().startsWith("Page one up now")));
+            await(()->onEdt(()->grid.pageY)==-1&&onEdt(()->grid.pageX)==0&&onEdt(()->pad.status.getText()).startsWith("Page 1 up now"));
+            SwingUtilities.invokeAndWait(()->assertTrue(pad.status.getText(),pad.status.getText().startsWith("Page 1 up now")));
             SwingUtilities.invokeAndWait(()->{carryTo(pad,new Point(above.x,above.y-4));assertEquals("one page each time it goes out",-1,grid.pageY);});
             SwingUtilities.invokeAndWait(()->{Rectangle r=grid.cellBounds(0,0);Point to=new Point(r.x+r.width/2,r.y+40);SwingUtilities.convertPointToScreen(to,grid);carryTo(pad,to);release(pad,to);});
             settle(pad);
@@ -176,12 +176,15 @@ public class DesktopPagesTest {
                 List<String> onHome=new ArrayList<>(),inACard=new ArrayList<>();
                 for(Component one:home.plusMenu(Things.HOME).getComponents())if(one instanceof JMenuItem item)onHome.add(item.getText());
                 for(Component one:home.plusMenu("some-collection").getComponents())if(one instanceof JMenuItem item)inACard.add(item.getText());
-                assertEquals(List.of("Note","Folder","From this device…","From another device…"),onHome);
-                assertEquals(List.of("Note","Folder","From this device…","From another device…"),inACard);
+                // And a folder of this PC kept in step where it is, made there (the owner, 2026-12-22).
+                assertEquals(List.of("Note","Folder","From this device…","Sync a folder of this PC…","From another device…"),onHome);
+                assertEquals(List.of("Note","Folder","From this device…","Sync a folder of this PC…","From another device…"),inACard);
                 // And Temp's, the archive's, Favourites' and the bin's (decision 87).
                 List<String> inTemp=new ArrayList<>();
                 for(Component one:home.plusMenu(NoteStore.TEMP).getComponents())if(one instanceof JMenuItem item)inTemp.add(item.getText());
-                assertEquals(inACard,inTemp);
+                // All but a folder of this PC kept in step, which is made in a folder of Mininotes or on Home, never in Temp.
+                List<String> notSynced=new ArrayList<>(inACard);notSynced.remove("Sync a folder of this PC…");
+                assertEquals(notSynced,inTemp);
             });
 
             // Favourites and search shown or not, from Home's own menu; on the main page only either way.

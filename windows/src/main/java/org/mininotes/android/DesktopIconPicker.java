@@ -188,7 +188,7 @@ final class DesktopIconPicker {
         if(shared&&everybody) {
             DesktopUi.gap(top,DesktopUi.S);
             JComboBox<String> whom=DesktopUi.combo(new String[]{"For everybody","Only for me"});whom.setSelectedIndex(mine?1:0);
-            whom.getAccessibleContext().setAccessibleName("For whom the icon is chosen");
+            whom.getAccessibleContext().setAccessibleName(Say.t("For whom the icon is chosen"));
             whom.addActionListener(e->{
                 boolean now=whom.getSelectedIndex()==1;if(now==mine)return;mine=now;
                 String w=worn;boolean p=pictured;worn=ownWorn;pictured=ownPictured;ownWorn=w;ownPictured=p;grid.repaint();
@@ -207,7 +207,7 @@ final class DesktopIconPicker {
         search.putClientProperty(com.formdev.flatlaf.FlatClientProperties.PLACEHOLDER_TEXT,Say.t("Search icons"));
         search.putClientProperty(com.formdev.flatlaf.FlatClientProperties.TEXT_FIELD_LEADING_ICON,new com.formdev.flatlaf.icons.FlatSearchIcon());
         search.putClientProperty(com.formdev.flatlaf.FlatClientProperties.TEXT_FIELD_SHOW_CLEAR_BUTTON,true);
-        search.getAccessibleContext().setAccessibleName("Search icons");search.setEnabled(!readOnly);
+        search.getAccessibleContext().setAccessibleName(Say.t("Search icons"));search.setEnabled(!readOnly);
         search.getDocument().addDocumentListener(new javax.swing.event.DocumentListener(){
             public void insertUpdate(javax.swing.event.DocumentEvent e){grid.show(shown(search.getText()));}
             public void removeUpdate(javax.swing.event.DocumentEvent e){grid.show(shown(search.getText()));}
@@ -245,8 +245,8 @@ final class DesktopIconPicker {
                 public void paintIcon(Component on,Graphics g,int x,int y){DesktopLook.swatch(one,26,ringed(one)).paintIcon(on,g,x,y);}
             });
             round.putClientProperty(com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE,com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
-            round.setMargin(new Insets(3,3,3,3));round.setFocusPainted(false);round.setToolTipText(Tint.NAMES[c]);
-            round.getAccessibleContext().setAccessibleName(Tint.NAMES[c]);
+            round.setMargin(new Insets(3,3,3,3));round.setFocusPainted(false);round.setToolTipText(Say.t(Tint.NAMES[c]));
+            round.getAccessibleContext().setAccessibleName(Say.t(Tint.NAMES[c]));
             round.addActionListener(e->{
                 if(ringed(one))return;
                 colour=one;pad.paint(thing,one);
@@ -263,7 +263,7 @@ final class DesktopIconPicker {
         choose.putClientProperty(com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE,com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
         choose.setHorizontalAlignment(SwingConstants.LEFT);choose.setIconTextGap(12);choose.setMargin(new Insets(8,10,8,14));
         choose.setFont(DesktopUi.BODY);choose.setForeground(DesktopUi.INK);choose.setFocusPainted(false);choose.setEnabled(!readOnly);
-        choose.getAccessibleContext().setAccessibleName("Choose a picture");
+        choose.getAccessibleContext().setAccessibleName(Say.t("Choose a picture"));
         choose.addActionListener(e->choosePicture());
         JPanel row=new JPanel(new BorderLayout(12,0));row.setOpaque(false);
         row.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1,0,0,0,DesktopUi.LINE),BorderFactory.createEmptyBorder(8,0,0,0)));
@@ -322,7 +322,7 @@ final class DesktopIconPicker {
         List<String> names=List.of();int chosen=-1,over=-1;
         Grid() {
             setFocusable(true);setOpaque(false);ToolTipManager.sharedInstance().registerComponent(this);
-            getAccessibleContext().setAccessibleName("Icons");
+            getAccessibleContext().setAccessibleName(Say.t("Icons"));
             MouseAdapter hand=new MouseAdapter(){
                 public void mouseMoved(MouseEvent e){int at=at(e.getPoint());if(at!=over){over=at;repaint();}setCursor(Cursor.getPredefinedCursor(at>=0&&!readOnly?Cursor.HAND_CURSOR:Cursor.DEFAULT_CURSOR));}
                 public void mouseExited(MouseEvent e){if(over>=0){over=-1;repaint();}}
@@ -386,7 +386,7 @@ final class DesktopIconPicker {
         }
         /** The one the keyboard is on, for a screen reader: what it is called, and where among the others. */
         private void announce() {
-            getAccessibleContext().setAccessibleDescription(chosen>=0&&chosen<names.size()?said(names.get(chosen),note())+", "+(chosen+1)+" of "+names.size():"No icon found");
+            getAccessibleContext().setAccessibleDescription(chosen>=0&&chosen<names.size()?Say.t("{0}, {1} of {2}",Say.t(said(names.get(chosen),note())),chosen+1,names.size()):Say.t("No icon found"));
         }
         @Override public String getToolTipText(MouseEvent e){int at=at(e.getPoint());return at<0?null:said(names.get(at),note());}
         /** A bare component has no accessible context of its own for a screen reader to name; the grid is a list of icons. */

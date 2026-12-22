@@ -241,7 +241,8 @@ final class DesktopHome extends JPanel {
         int count=0,number=0;String said=detail==null?"":detail;
         for(int at=0;at<=said.length();at++) {
             char digit=at<said.length()?said.charAt(at):' ';
-            if(digit>='0'&&digit<='9')number=number*10+(digit-'0');
+            // Any script's digits: a count in Persian, ۱, is one too.
+            if(Character.isDigit(digit))number=number*10+Character.digit(digit,10);
             else{count+=number;number=0;}
         }
         return count;
@@ -355,7 +356,7 @@ final class DesktopHome extends JPanel {
         search.putClientProperty(com.formdev.flatlaf.FlatClientProperties.TEXT_FIELD_LEADING_ICON,new com.formdev.flatlaf.icons.FlatSearchIcon());
         search.putClientProperty(com.formdev.flatlaf.FlatClientProperties.TEXT_FIELD_SHOW_CLEAR_BUTTON,true);
         search.putClientProperty(com.formdev.flatlaf.FlatClientProperties.STYLE,"arc:999;margin:7,14,7,14");
-        search.setToolTipText(Say.t("Search everything (Ctrl+F)"));search.getAccessibleContext().setAccessibleName("Search notes, folders and files");
+        search.setToolTipText(Say.t("Search everything (Ctrl+F)"));search.getAccessibleContext().setAccessibleName(Say.t("Search notes, folders and files"));
         search.setColumns(34);
         looking=new javax.swing.Timer(200,e->look());looking.setRepeats(false);
         search.addFocusListener(new FocusAdapter(){public void focusLost(FocusEvent e){if(!e.isTemporary()&&search.getText().isBlank())showFoot();}});
@@ -371,7 +372,7 @@ final class DesktopHome extends JPanel {
         overviewButton=new JButton(overviewIcon());
         overviewButton.putClientProperty(com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE,com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
         overviewButton.setFocusPainted(false);overviewButton.setMargin(new Insets(7,9,7,9));
-        overviewButton.setToolTipText(Say.t("What is open (Ctrl+Tab)"));overviewButton.getAccessibleContext().setAccessibleName("Show the notes and folders that are open");
+        overviewButton.setToolTipText(Say.t("What is open (Ctrl+Tab)"));overviewButton.getAccessibleContext().setAccessibleName(Say.t("Show the notes and folders that are open"));
         overviewButton.addActionListener(e->pad.overview.up(false));
         JPanel searchRow=new JPanel(new FlowLayout(FlowLayout.CENTER,8,0));searchRow.setOpaque(false);searchRow.add(search);searchRow.add(overviewButton);
         dockRow=new JPanel(new FlowLayout(FlowLayout.CENTER,0,0));dockRow.setOpaque(false);dockRow.add(dockScroll);
@@ -471,7 +472,7 @@ final class DesktopHome extends JPanel {
     void pageShown() {
         showFoot();
         pad.status.setToolTipText(null);
-        pad.status.setText(grid.onCentre()?" ":Say.t(DesktopPages.said(grid.pageX,grid.pageY))+"  ·  "+Say.t("double-click to go back"));
+        pad.status.setText(grid.onCentre()?" ":DesktopPages.said(grid.pageX,grid.pageY)+"  ·  "+Say.t("double-click to go back"));
     }
 
     /** Something just made with + on the page in view: it stands on that page once Home has read it (decision 46). */
@@ -650,7 +651,7 @@ final class DesktopHome extends JPanel {
     /** The bin, as Home shows it, with how many things are in it. */
     static NoteStore.Branch binPlace(int count){return place(NoteStore.Branch.Kind.BIN,NoteStore.BIN,"Bin",count);}
     private static NoteStore.Branch place(NoteStore.Branch.Kind kind,String id,String name,int count) {
-        return new NoteStore.Branch(kind,id,Sharing.EVERYTHING,name,count<=0?"":count==1?"1 thing":count+" things",0,0,true);
+        return new NoteStore.Branch(kind,id,Sharing.EVERYTHING,name,count<=0?"":count==1?Say.t("1 thing"):Say.t("{0} things",count),0,0,true);
     }
     /** The archive's and the bin's icons in the Lucide set, as the phone draws them (the set's "trash" has lines in it). */
     static final String ARCHIVE_ICON="archive",BIN_ICON="trash";
@@ -912,7 +913,7 @@ final class DesktopHome extends JPanel {
      */
     JButton plusButton(Supplier<String> where) {
         JButton plus=round();
-        plus.setToolTipText(Say.t("New note or folder, or one from another device"));plus.getAccessibleContext().setAccessibleName("New");
+        plus.setToolTipText(Say.t("New note or folder, or one from another device"));plus.getAccessibleContext().setAccessibleName(Say.t("New"));
         plus.addActionListener(e->{
             JPopupMenu menu=plusMenu(where.get());
             Dimension m=menu.getPreferredSize();menu.show(plus,plus.getWidth()-m.width-6,-m.height-2);
@@ -953,6 +954,11 @@ final class DesktopHome extends JPanel {
         }
         // And files from this PC, pictures and anything else, wherever there is a + (decision 87).
         JMenuItem files=DesktopMenus.item("From this device…");files.addActionListener(a->pad.fromThisDevice(where));menu.add(files);
+        // A folder of this PC, not taken in but kept in step where it is, made here (the owner, 2026-12-22: "in + here, I should
+        // be able to add a folder, not importing it in the app but simply mirroring it").
+        if(!Desktop.takesNew(where)&&pad.onDisk.maySyncInto(where)) {
+            JMenuItem mirror=DesktopMenus.item("Sync a folder of this PC…");mirror.addActionListener(a->DesktopOnDisk.syncFolder(pad,where));menu.add(mirror);
+        }
         menu.addSeparator();JMenuItem other=DesktopMenus.item("From another device…");other.addActionListener(a->pad.scanCode(null));menu.add(other);
         return menu;
     }
@@ -1007,6 +1013,8 @@ final class DesktopHome extends JPanel {
         // should have only one open, once open we can decide to modify or not"). Open's own symbol, its words the program's.
         JMenuItem open=DesktopMenus.item("Open");open.setText(DesktopMenus.shortly(DesktopApps.openLine(file.name)));open.addActionListener(e->openFile(file));menu.add(open);
         item(menu,"Open with…",()->withHeld(file,held->DesktopOpening.openWith(pad,held)));
+        // A file of a folder kept on disk is there too, as the phone's Show in Files says.
+        if(!linked&&pad.onDisk!=null&&pad.onDisk.underFolder(file.id))item(menu,"Show in Explorer",()->DesktopOnDisk.showInExplorer(pad,file.id));
         if(linked) {
             item(menu,"Show in Explorer",()->DesktopOnDisk.showInExplorer(pad,file.id));
             // One switch, one meaning: kept in step with the file on this PC, or not, and on again as easily.
@@ -1029,6 +1037,7 @@ final class DesktopHome extends JPanel {
         item(menu,"Send to a device…",()->withHeld(file,held->pad.fileCards.send(held)));
         item(menu,"Put in a note…",()->intoNote(file));
         item(menu,"Move to…",()->moveFile(file));
+        item(menu,"Copy to…",()->pad.copyTo(file));
         // Shared like a note, with its own people and roles (decision 92): the same box a note's Share… opens.
         item(menu,"Share…",()->pad.shareThing(file));
         // A file in the places a note can be in (decision 87): Favourites, Temp, the archive and the bin.
@@ -1431,7 +1440,7 @@ final class DesktopHome extends JPanel {
     void movePage(int fx,int fy,int tx,int ty) {
         Map<String,Layout.Spot> before=grid.spots();
         boolean swapped=before.values().stream().anyMatch(at->at!=null&&at.on(tx,ty));
-        keepSpots(grid,"the page",Layout.movePage(before,fx,fy,tx,ty),Say.t(swapped?"The two pages changed places":"Page moved"));
+        keepSpots(grid,DesktopPages.said(fx,fy),Layout.movePage(before,fx,fy,tx,ty),Say.t(swapped?"The two pages changed places":"Page moved"));
         if(grid.pageX==fx&&grid.pageY==fy)grid.showPage(tx,ty);
         pages.repaint();
     }
@@ -1581,9 +1590,9 @@ final class DesktopHome extends JPanel {
             JPanel faceHolder=new JPanel(new GridBagLayout());faceHolder.setOpaque(false);faceHolder.add(face);add(faceHolder,BorderLayout.WEST);
             JPanel words=DesktopUi.column();
             JLabel name=new JLabel(named(thing));name.setFont(DesktopUi.BODY);name.setForeground(DesktopUi.INK);DesktopUi.add(words,name);
-            if(thing.detail!=null&&!thing.detail.isBlank()){JLabel where=new JLabel(thing.detail);where.setFont(DesktopUi.BODY.deriveFont(13f));where.setForeground(DesktopUi.QUIET);DesktopUi.add(words,where);}
+            if(thing.detail!=null&&!thing.detail.isBlank()){JLabel where=new JLabel(Say.t(thing.detail));where.setFont(DesktopUi.BODY.deriveFont(13f));where.setForeground(DesktopUi.QUIET);DesktopUi.add(words,where);}
             add(words);
-            getAccessibleContext().setAccessibleName(said(thing)+(thing.detail==null||thing.detail.isBlank()?"":", "+thing.detail));
+            getAccessibleContext().setAccessibleName(thing.detail==null||thing.detail.isBlank()?said(thing):Say.t("{0}, {1}",said(thing),Say.t(thing.detail)));
             MouseAdapter hand=new MouseAdapter(){
                 public void mouseClicked(MouseEvent e){if(SwingUtilities.isLeftMouseButton(e))pad.openFound(thing,search.getText());}
                 public void mousePressed(MouseEvent e){requestFocusInWindow();if(e.isPopupTrigger())menuFor(thing).show(e.getComponent(),e.getX(),e.getY());}
@@ -1897,18 +1906,28 @@ final class DesktopHome extends JPanel {
 
     /** What a screen reader says for an icon: what a click does, and what else is true of it. */
     static String said(NoteStore.Branch b) {
-        if(b.kind==NoteStore.Branch.Kind.ARCHIVE||b.kind==NoteStore.Branch.Kind.BIN)
-            return "Open the "+(b.kind==NoteStore.Branch.Kind.BIN?"bin":"archive")+", "+(b.detail==null||b.detail.isBlank()?"empty":b.detail);
-        if(b.kind==NoteStore.Branch.Kind.TOOLS)return "Open Tools: the archive, the bin, Temp and Recent";
-        if(b.kind==NoteStore.Branch.Kind.TEMP)return "Open Temp, "+(b.detail==null||b.detail.isBlank()?"empty":b.detail+" to be gone");
-        if(b.kind==NoteStore.Branch.Kind.RECENT)return "Open Recent, what was opened lately";
-        if(b.kind==NoteStore.Branch.Kind.SHARED)return "Open Shared with me, the files people share with you"+(countIn(b.detail)>0?", "+b.detail+" waiting for you":"");
-        if(b.kind==NoteStore.Branch.Kind.MESSAGES)return "Open the Inbox, brief messages with the people you are paired with"+(countIn(b.detail)>0?", "+b.detail+" not read":"");
-        if(b.kind==NoteStore.Branch.Kind.WAITING)return b.name+": "+b.detail;
-        String open=b.kind==NoteStore.Branch.Kind.FILE?"Open the file "+b.name+(b.detail==null||b.detail.isBlank()?"":", "+b.detail)
-            :b.kind==NoteStore.Branch.Kind.FAVOURITES?"Open Favourites, the favourites the dock has no room for"
-            :b.holds||DesktopMoving.shelf(b.kind)?"Open the folder "+named(b):"Open the note "+named(b);
-        return open+(b.kept?", a favourite":"")+(b.temporary?", temporary":"")+(b.fresh?", new":"")+(b.uploading?", uploading":"");
+        // Each a whole phrase of the lists, in the language chosen: glued English stayed English for a screen reader.
+        boolean none=b.detail==null||b.detail.isBlank();String detail=none?"":Say.t(b.detail);
+        if(b.kind==NoteStore.Branch.Kind.BIN)return none?Say.t("Open the bin, empty"):Say.t("Open the bin, {0}",detail);
+        if(b.kind==NoteStore.Branch.Kind.ARCHIVE)return none?Say.t("Open the archive, empty"):Say.t("Open the archive, {0}",detail);
+        if(b.kind==NoteStore.Branch.Kind.TOOLS)return Say.t("Open Tools: the archive, the bin, Temp and Recent");
+        if(b.kind==NoteStore.Branch.Kind.TEMP)return none?Say.t("Open Temp, empty"):Say.t("Open Temp, {0} to be gone",detail);
+        if(b.kind==NoteStore.Branch.Kind.RECENT)return Say.t("Open Recent, what was opened lately");
+        if(b.kind==NoteStore.Branch.Kind.SHARED)return countIn(b.detail)>0?Say.t("Open Shared with me, the files people share with you, {0} waiting for you",detail)
+            :Say.t("Open Shared with me, the files people share with you");
+        if(b.kind==NoteStore.Branch.Kind.MESSAGES)return countIn(b.detail)>0?Say.t("Open the Inbox, brief messages with the people you are paired with, {0} not read",detail)
+            :Say.t("Open the Inbox, brief messages with the people you are paired with");
+        if(b.kind==NoteStore.Branch.Kind.WAITING)return Say.t("{0}: {1}",b.name,detail);
+        String open=b.kind==NoteStore.Branch.Kind.FILE?(none?Say.t("Open the file {0}",b.name):Say.t("Open the file {0}, {1}",b.name,detail))
+            :b.kind==NoteStore.Branch.Kind.FAVOURITES?Say.t("Open Favourites, the favourites that are not in the dock")
+            :b.holds||DesktopMoving.shelf(b.kind)?Say.t("Open the folder {0}",named(b)):Say.t("Open the note {0}",named(b));
+        // What else is true of it, each a state of its own words, after a comma as the list was.
+        List<String> also=new ArrayList<>();
+        if(b.kept)also.add(Say.t("a favourite"));
+        if(b.temporary)also.add(Say.t("temporary"));
+        if(b.fresh)also.add(Say.t("new"));
+        if(b.uploading)also.add(Say.t("uploading"));
+        return also.isEmpty()?open:open+", "+String.join(", ",also);
     }
 
     /** The overview button's picture: two cards, one behind the other, as open things are shown. */
@@ -2352,9 +2371,33 @@ final class DesktopHome extends JPanel {
             super(null);this.home=home;this.thing=thing;this.where=where;
             setOpaque(false);setFocusable(true);setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             putClientProperty(THING,thing);putClientProperty(MENU,(Supplier<JPopupMenu>)()->home.menuAt(this));
-            getAccessibleContext().setAccessibleName(where==Where.DOCK?named(thing):where==Where.AWAY?named(thing)+", "+thing.detail+". Put it back, or "+(home.folder.inBin()?"delete it for good":"move it to the bin"):said(thing));
+            getAccessibleContext().setAccessibleName(where==Where.DOCK?named(thing):where==Where.AWAY?(home.folder.inBin()?Say.t("{0}, {1}. Put it back, or delete it for good",named(thing),Say.t(thing.detail)):Say.t("{0}, {1}. Put it back, or move it to the bin",named(thing),Say.t(thing.detail))):said(thing));
             setToolTipText(where==Where.DOCK?named(thing):thing.kind==NoteStore.Branch.Kind.FILE&&thing.detail!=null?named(thing)+"  ·  "+thing.detail:null);
             addFocusListener(new FocusAdapter(){public void focusGained(FocusEvent e){home.lastTile=Tile.this;repaint();if(e.getCause()!=FocusEvent.Cause.MOUSE_EVENT)scrollRectToVisible(new Rectangle(getSize()));}public void focusLost(FocusEvent e){repaint();}});
+            // Asked under the pointer even where the tile itself has no tip: its on-disk mark has one (diskTip).
+            ToolTipManager.sharedInstance().registerComponent(this);
+        }
+        @Override public String getToolTipText(MouseEvent e){String tip=diskTip(e.getPoint());return tip!=null?tip:super.getToolTipText(e);}
+        /**
+         * What the mark on the corner for a thing kept on disk says under the pointer, one phrase per kind it is drawn in
+         * (paintComponent): lost, linked with syncing off, linked, a folder kept in step, kept as a file. Null off the mark.
+         */
+        String diskTip(java.awt.Point at) {
+            DesktopOnDisk disk=home.pad.onDisk;
+            if(disk==null||where==Where.DOCK||where==Where.AWAY)return null;
+            String onDisk=disk.state(thing.id);
+            boolean linked=thing.kind==NoteStore.Branch.Kind.FILE&&disk.pathOf(thing.id)!=null&&!disk.underFolder(thing.id);
+            boolean off=linked&&disk.syncOff(thing.id);
+            if(onDisk==null&&!off)return null;
+            int d=(docked()?16:20)-2;Rectangle f=faceAt();
+            if(!new Rectangle(f.x+f.width-d+d/3,f.y+f.height-d+d/3,d,d).contains(at))return null;
+            if(onDisk!=null&&!onDisk.isEmpty())return DesktopOnDisk.lostWords(onDisk,named(thing),disk.pathOf(thing.id));
+            if(off)return Say.t("Not synced with the file on this PC");
+            if(linked)return Say.t("Synced with the file on this PC");
+            // The rule paintComponent draws the mark by: the folder kept in step itself wears folder-sync, a folder inside it the
+            // file-check a note written there wears, and its tip says that.
+            if(DesktopMoving.shelf(thing.kind))return disk.underFolder(thing.id)?Say.t("In a folder kept in step on this PC"):Say.t("Kept in step with a folder on this PC");
+            return Say.t("Kept as a file on this PC too");
         }
         boolean docked(){return where==Where.DOCK;}
         int side(){return docked()?DOCK_FACE:FACE;}
@@ -2483,7 +2526,7 @@ final class DesktopHome extends JPanel {
             empty.setFont(DesktopUi.BODY.deriveFont(13f));empty.setForeground(DesktopUi.QUIET);empty.setBorder(BorderFactory.createEmptyBorder(0,40,0,40));
             empty.setPreferredSize(new Dimension(empty.getPreferredSize().width+80,DOCKED));
             empty.setToolTipText(Say.t("Favourites go here: carry a note or a folder here, or choose Add to favourites from its menu"));
-            getAccessibleContext().setAccessibleName("The dock: your favourites");
+            getAccessibleContext().setAccessibleName(Say.t("The dock: your favourites"));
         }
         void fill(List<NoteStore.Branch> shown) {
             Component focus=KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
@@ -2760,7 +2803,7 @@ final class DesktopHome extends JPanel {
             int dx=dy!=0?0:p.x<reach?-1:p.x>scroll.getWidth()-reach?1:0;
             if(dx==0&&dy==0){motion.stop();turnedAt=false;return;}
             // One page for each time it goes out: back into the room, or off the edge and back, for the next.
-            if(turnedAt&&dx==edgeX&&dy==edgeY){edgeSaid=Say.t("{0} now. Bring it onto the page to put it there",Say.t(DesktopPages.said(grid.pageX,grid.pageY)));return;}
+            if(turnedAt&&dx==edgeX&&dy==edgeY){edgeSaid=Say.t("{0} now. Bring it onto the page to put it there",DesktopPages.said(grid.pageX,grid.pageY));return;}
             edgeSaid=Say.t(dx<0?"Hold here for the page to the left":dx>0?"Hold here for the page to the right":dy<0?"Hold here for the page above":"Hold here for the page below");
             if(motion.edging()&&dx==edgeX&&dy==edgeY)return;
             edgeX=dx;edgeY=dy;edgeFractionX=edgeFractionY=0;
@@ -2778,7 +2821,7 @@ final class DesktopHome extends JPanel {
             if(!grid.scrollBy(stepX,stepY)) {
                 if(!grid.openBeyond(edgeX,edgeY)||!grid.scrollBy(stepX,stepY)) {
                     motion.stop();turnedAt=true;
-                    edgeSaid=Say.t("{0} now. Bring it onto the page to put it there",Say.t(DesktopPages.said(grid.pageX,grid.pageY)));
+                    edgeSaid=Say.t("{0} now. Bring it onto the page to put it there",DesktopPages.said(grid.pageX,grid.pageY));
                     say(edgeSaid);
                     return;
                 }
@@ -2835,7 +2878,7 @@ final class DesktopHome extends JPanel {
             if(onStrip<0&&!bin&&onto==null&&at!=null&&in==from&&places(from)&&outOf!=null&&t.where!=Where.DOCK&&t.where!=Where.FAVOURITES) {
                 if(from.paged()){
                     Layout.Spot to=new Layout.Spot(from.landX,from.landY,at[0],at[1]);Map<String,Layout.Spot> spots=Layout.moveTo(from.spots(),thing.id,to);
-                    if(spots!=null&&!to.equals(from.spots().get(thing.id))){keepSpots(from,thing,spots,to.x()!=0||to.y()!=0?Say.t("Moved to {0}",Say.t(DesktopPages.said(to.x(),to.y()).toLowerCase(java.util.Locale.ROOT))):Say.t("Moved"));end();return;}
+                    if(spots!=null&&!to.equals(from.spots().get(thing.id))){keepSpots(from,thing,spots,to.x()!=0||to.y()!=0?Say.t("Moved: {0}",DesktopPages.said(to.x(),to.y())):Say.t("Moved"));end();return;}
                 }else{
                     Map<String,Integer> cells=Layout.moveTo(from.drawn(),thing.id,at[0],at[1]);
                     if(cells!=null){keepCells(from,thing,cells,"Moved");end();return;}
@@ -2909,7 +2952,7 @@ final class DesktopHome extends JPanel {
                 Layout.Spot to=new Layout.Spot(from.landX,from.landY,at[0],at[1]);
                 Map<String,Layout.Spot> spots=Layout.moveTo(from.spots(),thing.id,to);
                 boolean there=to.x()!=0||to.y()!=0;
-                if(spots!=null&&!to.equals(from.spots().get(thing.id))){keepSpots(from,thing,spots,there?Say.t("Moved to {0}",Say.t(DesktopPages.said(to.x(),to.y()).toLowerCase(java.util.Locale.ROOT))):Say.t("Moved"));return;}
+                if(spots!=null&&!to.equals(from.spots().get(thing.id))){keepSpots(from,thing,spots,there?Say.t("Moved: {0}",DesktopPages.said(to.x(),to.y())):Say.t("Moved"));return;}
             }
             else if(at!=null&&in==from&&places(from)) {
                 Map<String,Integer> cells=Layout.moveTo(from.drawn(),thing.id,at[0],at[1]);

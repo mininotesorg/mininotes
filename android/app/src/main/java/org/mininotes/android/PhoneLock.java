@@ -232,6 +232,16 @@ final class PhoneLock {
         }
     }
 
+    /**
+     * One kept file's own bytes, from wherever they are (NoteStore.bytesAt): the app's folder, or the file outside that is its
+     * one copy in a folder kept outside (decision 380e), which says plainly when it cannot be reached.
+     */
+    static void copyOut(NoteStore store,String id,OutputStream out) throws IOException {
+        NoteStore.Where at=store.bytesAt(id);
+        if(at.isOutside()){store.copyOutside(at,out);return;}
+        copyOut(at.inside(),out);
+    }
+
     /** One kept file's own bytes: opened on the way out when it is sealed, and unpacked when it is packed (decision 112). */
     static void copyOut(File kept,OutputStream out) throws IOException {
         Shrink.Unpacking plain=Shrink.unpacking(out);

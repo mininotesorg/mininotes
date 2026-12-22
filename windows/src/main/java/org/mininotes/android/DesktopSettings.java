@@ -359,7 +359,7 @@ final class DesktopSettings {
     }
     private static JRadioButton way(String name,boolean chosen) {
         JRadioButton mark=new JRadioButton("",chosen);mark.setOpaque(false);mark.setFocusPainted(false);
-        mark.getAccessibleContext().setAccessibleName(name);mark.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        mark.getAccessibleContext().setAccessibleName(Say.t(name));mark.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return mark;
     }
     /** A way's name with its mark at the right, where a switch would be; the name chooses it too. */
@@ -387,7 +387,7 @@ final class DesktopSettings {
         JPanel mine=DesktopUi.column();
         DesktopUi.gap(card,DesktopUi.S);DesktopUi.add(card,mine);
         JTextField typed=new JTextField(18);typed.putClientProperty("JTextField.placeholderText","host:port");
-        typed.getAccessibleContext().setAccessibleName("Add a relay, as host:port");
+        typed.getAccessibleContext().setAccessibleName(Say.t("Add a relay, as host:port"));
         DesktopUi.Text said=DesktopUi.note(" ",380,DesktopUi.QUIET,small);
         Runnable[] draw={null};
         // What the line and the rows say now, to redraw only when it changed: a redraw every few seconds would flicker.
@@ -419,7 +419,7 @@ final class DesktopSettings {
                         done->{said.setText(Say.t("Removed {0}.",one));draw[0].run();},
                         failure->{said.setText(Say.t("{0} could not be removed.",one));remove[0].setEnabled(true);});
                 });
-                remove[0].getAccessibleContext().setAccessibleName("Remove "+one);
+                remove[0].getAccessibleContext().setAccessibleName(Say.t("Remove {0}",one));
                 // The address, its state quietly under it, and its button on the right, the edge under Add's.
                 JPanel named=DesktopUi.column();DesktopUi.add(named,DesktopUi.body(one));
                 if(!state.isEmpty())DesktopUi.add(named,DesktopUi.quiet(state));

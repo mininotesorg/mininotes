@@ -164,7 +164,7 @@ final class PhoneStamp {
         return Say.t("The file exactly as it was kept here.");
     }
     private static byte[] bytesOf(MainActivity a,NoteStore.Held file) throws Exception {
-        ByteArrayOutputStream bytes=new ByteArrayOutputStream();PhoneLock.copyOut(a.store.fileFor(file.id),bytes);return bytes.toByteArray();
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();PhoneLock.copyOut(a.store,file.id,bytes);return bytes.toByteArray();
     }
     private static void open(MainActivity a,Making making) {
         a.background.submit(()->{String key=a.store.secret(KEY);return new Object[]{key,key.isEmpty()?null:making.make()};},got->{

@@ -184,7 +184,7 @@ final class IconPicker {
         pictureLine.addView(pictureFace,facePlace);
         pictureLine.addView(a.label("Choose a picture…",MainActivity.READING,a.INK),new LinearLayout.LayoutParams(0,-2,1));
         pictureLine.setBackgroundResource(a.touchFeedback());
-        pictureLine.setContentDescription("Choose a picture");
+        pictureLine.setContentDescription(Say.t("Choose a picture"));
         pictureLine.setOnClickListener(v->{box[0].dismiss();choosePicture(thing,mine[0]);});
         body.addView(pictureLine,new LinearLayout.LayoutParams(-1,-2));
 
@@ -197,7 +197,7 @@ final class IconPicker {
                 blob.setStroke(a.dp(ringed?3:1),ringed?a.INK:a.LINE);
                 View reach=rounds.getChildAt(at);
                 ((FrameLayout)reach).getChildAt(0).setBackground(blob);
-                reach.setContentDescription(Tint.NAMES[at]+" for "+thing.name+(ringed?", chosen":""));
+                reach.setContentDescription(Say.t(ringed?"Colour {0} for {1}, chosen":"Colour {0} for {1}",Say.t(Tint.NAMES[at]),thing.name));
             }
             set.notifyDataSetChanged();
         };
@@ -275,10 +275,10 @@ final class IconPicker {
                     note||a.countIn(thing)>0?thing.detail:"4",0,0,!note,tint[0]);
                 cell.setBackground(new LayerDrawable(new Drawable[]{IconFace.bare(a,null,0,ringed?a.INK:0),
                     new InsetDrawable(IconFace.of(a,plain),a.dp(9))}));
-                cell.setContentDescription((note?"Default: the note icon":"Default: what is inside it")+(ringed?", chosen":""));
+                cell.setContentDescription(Say.t(ringed?"{0}, chosen":"{0}",Say.t(note?"Default: the note icon":"Default: what is inside it")));
             } else {
                 cell.setBackground(IconFace.bare(a,name,Looks.ink(tint[0],a.darkPaper(),a.INK),ringed?a.INK:0));
-                cell.setContentDescription(Looks.spoken(name)+(ringed?", chosen":""));
+                cell.setContentDescription(Say.t(ringed?"{0}, chosen":"{0}",Looks.spoken(name)));
             }
             return cell;
         }

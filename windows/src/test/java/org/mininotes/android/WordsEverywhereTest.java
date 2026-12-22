@@ -27,7 +27,7 @@ public class WordsEverywhereTest {
     private static final Path WORDS=ROOT.resolve("android/app/src/main/resources/org/mininotes/android/words");
 
     /** The calls that put words on a screen, on either app. */
-    static final String CALLS="Say\\.t|IOException|IllegalStateException|IllegalArgumentException|item|heading|label|line|row|tapRow|toast|alert|under|part|setTitle|setMessage|setText|setToolTipText|button|primary|danger|quiet|body|note|spread|setPositiveButton|setNegativeButton|setNeutralButton|dimRow|wakeRow|confirm|confirmOr|ask|busy|busyDone|busySay|plain|switchRow|toggle|section|adds|chip|card|tell|roleShown|person|says|noteSays|failed|setHint|putClientProperty|entry|empty|pill|step|confirmKey|askPassword|pick|over|Refused";
+    static final String CALLS="Say\\.t|setAccessibleName|setAccessibleDescription|announceForAccessibility|setContentDescription|IOException|IllegalStateException|IllegalArgumentException|item|heading|label|line|row|tapRow|toast|alert|under|part|setTitle|setMessage|setText|setToolTipText|button|primary|danger|quiet|body|note|spread|setPositiveButton|setNegativeButton|setNeutralButton|dimRow|wakeRow|confirm|confirmOr|ask|busy|busyDone|busySay|plain|switchRow|toggle|section|adds|chip|card|tell|roleShown|person|says|noteSays|failed|setHint|putClientProperty|entry|empty|pill|step|confirmKey|askPassword|pick|over|Refused";
     // setHint and the PC's placeholder (putClientProperty("JTextField.placeholderText",…)) put words in an empty field: "Write."
     // stayed English in a note on a phone in French (the owner, 2026-11-15). And the helpers that translate what they are given
     // (entry, empty, over, pill, step, confirmKey, askPassword, pick) and Vault's Refused, whose message is shown: their words were never
@@ -136,6 +136,102 @@ public class WordsEverywhereTest {
         }
         assertTrue(bare.size()+" places hand English to the screen without Say.t:\n"+String.join("\n",bare),bare.isEmpty());
     }
+    /**
+     * What a screen reader says, on either app (the owner, 2026-12-21: "make sure everything is translated, here we mix french
+     * and english"): an accessible name or description, a content description, an announcement. Nothing draws them, so they
+     * were never seen to stay English: "Add a tab", "Tab "+name, "Delete "+name were read out in English on a PC in French.
+     * Each is given Say.t, and only Say.t: every value it can come to, each side of a choice, each part glued with +, is a
+     * Say.t(…), words-free punctuation (", ", ". "), or a part named in {@link #SAID_ALREADY} as already in the language chosen.
+     */
+    static final Pattern ACCESSIBLE=Pattern.compile("\\.(setAccessibleName|setAccessibleDescription|announceForAccessibility|setContentDescription)\\s*\\(");
+    /**
+     * Parts handed to a screen reader that are already in the language chosen, or are nobody's words: a person's or a file's
+     * name, what a label or a tip already shows (given Say.t where it was set), and helpers that translate. File and part, as written.
+     */
+    static final Set<String> SAID_ALREADY=Set.of(
+        // The PC
+        "Desktop.java DesktopMark.said(what)","Desktop.java newButton.getToolTipText()","Desktop.java one.name","Desktop.java version.getToolTipText()",
+        "Desktop.java updateButton.getToolTipText()","Desktop.java security.getText()","Desktop.java pick.getText()",
+        "DesktopAlbum.java picture.held().name","DesktopAlbum.java said","DesktopAlbum.java pictures.get(at).held().name","DesktopAlbum.java where.getText()",
+        "DesktopAssistant.java says","DesktopFileCards.java Integritas.noteLine(stamp,false)","DesktopFolder.java said","DesktopHome.java line",
+        "DesktopHome.java said(thing)","DesktopHome.java named(thing)","DesktopLook.java name","DesktopLook.java said","DesktopMark.java said(what)",
+        "DesktopMark.java everybody","DesktopMark.java heading","DesktopOnDisk.java said","DesktopPeople.java back","DesktopPeople.java chip.getToolTipText()",
+        "DesktopPinnedMenu.java more.getAccessibleContext().getAccessibleName()","DesktopPrivate.java k.name","DesktopSettings.java DesktopMark.said(one)",
+        "DesktopSheet.java one.field.getText()","DesktopSheet.java p.words","DesktopSheet.java getText()","DesktopTranslate.java value","DesktopTranslate.java mark",
+        "DesktopTroubles.java line","DesktopUi.java getText()",
+        // DesktopUi.Text's setText: what it is handed is already what is shown (the PC's setText calls are given Say.t, checked above).
+        "DesktopUi.java text");
+    @Test public void screenReadersAreGivenTranslatedWords() throws Exception {
+        List<String> english=new ArrayList<>();
+        for(String dir:List.of("windows/src/main/java/org/mininotes/android","android/app/src/main/java/org/mininotes/android"))
+            try(var all=Files.list(ROOT.resolve(dir))) {
+                for(Path source:all.filter(p->p.toString().endsWith(".java")).sorted().toList()) {
+                    String file=source.getFileName().toString();
+                    if(file.equals("Demo.java"))continue;
+                    String text=noComments(Files.readString(source,StandardCharsets.UTF_8));
+                    Matcher m=ACCESSIBLE.matcher(text);
+                    while(m.find()) {
+                        String argument=text.substring(m.end(),closing(text,m.end()));
+                        List<String> wrong=new ArrayList<>();untranslated(file,argument,wrong);
+                        if(!wrong.isEmpty())english.add(file+":"+(text.substring(0,m.start()).split("\n",-1).length)+"  "+m.group(1)+"  "+String.join("  |  ",wrong));
+                    }
+                }
+            }
+        assertTrue(english.size()+" places hand a screen reader words that are not Say.t (each part named):\n"+String.join("\n",english),english.isEmpty());
+    }
+    @Test public void theScreenReaderGuardReadsEachPart() {
+        List<String> wrong=new ArrayList<>();
+        untranslated("X.java","Say.t(\"Add a tab\")",wrong);assertTrue(wrong.isEmpty());
+        untranslated("X.java","open?Say.t(\"Tab {0}, open\",called):Say.t(\"Tab: {0}\",called)",wrong);assertTrue(wrong.isEmpty());
+        untranslated("X.java","Say.t(level.words())+\". \"+Say.t(level.does())",wrong);assertTrue(wrong.isEmpty());
+        untranslated("X.java","a?Say.t(\"One\"):b?Say.t(\"Two\"):(Say.t(\"Three\"))",wrong);assertTrue(wrong.isEmpty());
+        untranslated("X.java","\"\"",wrong);assertTrue(wrong.isEmpty());
+        untranslated("X.java","\"Add a tab\"",wrong);assertEquals(List.of("\"Add a tab\""),wrong);wrong.clear();
+        untranslated("X.java","\"Tab \"+called+(open?\", open\":\"\")",wrong);assertEquals(List.of("\"Tab \"","called","\", open\""),wrong);wrong.clear();
+        untranslated("X.java","level.words()+\". \"+level.does()",wrong);assertEquals(List.of("level.words()","level.does()"),wrong);wrong.clear();
+        untranslated("X.java","ok?Say.t(\"Saved\"):\"Not saved\"",wrong);assertEquals(List.of("\"Not saved\""),wrong);
+    }
+    /** Each part of what a screen reader is handed that is not Say.t, punctuation, or {@link #SAID_ALREADY}, into {@code wrong}. */
+    static void untranslated(String file,String expression,List<String> wrong) {
+        String e=expression.trim();
+        if(e.isEmpty())return;
+        if(e.startsWith("(")&&closing(e,1)==e.length()-1){untranslated(file,e.substring(1,e.length()-1),wrong);return;}
+        // A choice: each value it can come to, the condition being nobody's words.
+        int ask=top(e,'?',0);
+        if(ask>=0) {
+            int depth=0,choose=-1;
+            for(int i=ask+1;i<e.length();i++) {
+                char c=e.charAt(i);
+                if(c=='"'||c=='\''){i=literalEnd(e,i)-1;continue;}
+                if(c=='('||c=='['){i=c=='('?closing(e,i+1):e.indexOf(']',i);continue;}
+                if(c=='?')depth++;else if(c==':'){if(depth==0){choose=i;break;}depth--;}
+            }
+            if(choose<0){wrong.add(e);return;}
+            untranslated(file,e.substring(ask+1,choose),wrong);untranslated(file,e.substring(choose+1),wrong);return;
+        }
+        List<String> parts=new ArrayList<>();int from=0;
+        for(int plus;(plus=top(e,'+',from))>=0;from=plus+1)parts.add(e.substring(from,plus).trim());
+        parts.add(e.substring(from).trim());
+        for(String part:parts) {
+            if(part.startsWith("\"")&&literalEnd(part,0)==part.length()){if(words(part.substring(1,part.length()-1)))wrong.add(part);continue;}
+            if((part.startsWith("Say.t(")||part.startsWith("Say.onNote("))&&closing(part,part.indexOf('(')+1)==part.length()-1)continue;
+            if(part.startsWith("(")&&closing(part,1)==part.length()-1){untranslated(file,part,wrong);continue;}
+            if(SAID_ALREADY.contains(file+" "+part))continue;
+            wrong.add(part);
+        }
+    }
+    /** Where {@code mark} first stands at the top level of {@code s}, from {@code from}: outside literals and brackets; -1 if nowhere. */
+    private static int top(String s,char mark,int from) {
+        for(int i=from;i<s.length();i++) {
+            char c=s.charAt(i);
+            if(c=='"'||c=='\''){i=literalEnd(s,i)-1;continue;}
+            if(c=='('){i=closing(s,i+1);continue;}
+            if(c=='['){int end=s.indexOf(']',i);if(end<0)return -1;i=end;continue;}
+            if(c==mark)return i;
+        }
+        return -1;
+    }
+
     /**
      * The phone's own calls the same way: a TextView's words, a field's hint and a notification's lines are shown as they are
      * handed, so page.setHint("Write.") stayed English on a phone in French (the owner, 2026-11-15). Every such call on the

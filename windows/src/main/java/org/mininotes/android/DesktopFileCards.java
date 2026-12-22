@@ -188,7 +188,7 @@ final class DesktopFileCards extends JPanel {
     BufferedImage thumbnail(NoteStore.Held file,int w,int h) throws Exception {
         if(file.bytes>20L*1024*1024)return null;
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-        DesktopFiles.copyOut(app.context,app.store.fileFor(file.id).toPath(),bytes);
+        DesktopFiles.copyOut(app.context,app.store,file.id,bytes);
         // A document: its first page, or its first words on a small page (decision 208).
         if(!picture(file))return page(bytes.toByteArray(),file.name,file.kind,w,h);
         BufferedImage whole=javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes.toByteArray()));
@@ -285,7 +285,7 @@ final class DesktopFileCards extends JPanel {
         }
         JButton delete=new JButton("×");delete.setName("binCross");delete.setFocusPainted(false);delete.setMargin(new Insets(0,4,0,4));delete.setFont(DesktopUi.BODY.deriveFont(15f));
         delete.putClientProperty(com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE,com.formdev.flatlaf.FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
-        delete.setToolTipText(Say.t("Move to bin"));delete.getAccessibleContext().setAccessibleName("Delete "+file.name);
+        delete.setToolTipText(Say.t("Move to bin"));delete.getAccessibleContext().setAccessibleName(Say.t("Delete {0}",file.name));
         delete.setEnabled(app.page.isEditable());
         delete.addActionListener(e->delete(file));
         JPanel foot=new JPanel(new BorderLayout(4,0));foot.setOpaque(false);foot.setBorder(BorderFactory.createEmptyBorder(6,0,0,0));
@@ -349,7 +349,7 @@ final class DesktopFileCards extends JPanel {
             List<Path> copies=new java.util.ArrayList<>();
             for(NoteStore.Held file:files) {
                 Path copy=DesktopDragOut.free(room,file.name);
-                try(java.io.OutputStream out=Files.newOutputStream(copy)){DesktopFiles.copyOut(app.context,app.store.fileFor(file.id).toPath(),out);}
+                try(java.io.OutputStream out=Files.newOutputStream(copy)){DesktopFiles.copyOut(app.context,app.store,file.id,out);}
                 copy.toFile().deleteOnExit();copies.add(copy);
             }
             return copies;
@@ -438,8 +438,8 @@ final class DesktopFileCards extends JPanel {
         boolean mine=id.equals(playing)&&clip!=null,running=mine&&clip.isRunning();
         long at=mine?clip.getMicrosecondPosition()/1000:0,length=mine?clip.getMicrosecondLength()/1000:face.millis;
         face.button.setIcon(running?PAUSE:PLAY);
-        if(name!=null)face.button.getAccessibleContext().setAccessibleName("Play "+name);
-        face.button.getAccessibleContext().setAccessibleDescription(running?"Pause":"Play");
+        if(name!=null)face.button.getAccessibleContext().setAccessibleName(Say.t("Play {0}",name));
+        face.button.getAccessibleContext().setAccessibleDescription(Say.t(running?"Pause":"Play"));
         face.time.setText(at>0?Recording.clock(at):length>=0?Recording.clock(length):"");
         face.done=length>0?Math.min(1f,(float)at/length):0;face.line.repaint();
     }
@@ -454,7 +454,7 @@ final class DesktopFileCards extends JPanel {
 
     /** A kept file's own bytes, opened through the lock if there is one. */
     private byte[] bytes(NoteStore.Held file) throws java.io.IOException {
-        ByteArrayOutputStream all=new ByteArrayOutputStream();DesktopFiles.copyOut(app.context,app.store.fileFor(file.id).toPath(),all);return all.toByteArray();
+        ByteArrayOutputStream all=new ByteArrayOutputStream();DesktopFiles.copyOut(app.context,app.store,file.id,all);return all.toByteArray();
     }
 
     private static final Icon PLAY=shape(false),PAUSE=shape(true);

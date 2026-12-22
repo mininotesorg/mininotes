@@ -54,32 +54,36 @@ public class DesktopFolderFilesTest {
         Files.write(budget,bytes("PK budget two"));aged(budget,30);
         assertEquals(List.of(DesktopOnDisk.Did.FILE_TAKEN),did(disk.pass()));
         assertArrayEquals(bytes("PK budget two"),store.bytesOf(store.file(b.id)));
-        // Changed in Mininotes, as another device's version arriving: written out.
-        store.replaceFile(plan.id,plan.kind,new ByteArrayInputStream(bytes("PK plan two")),true);
+        // Another device's version arriving: written out, the file on disk its one copy (decision 380e).
+        FolderMirrorTest.arrives(store,plan.id,work.id,"Plan.docx",bytes("PK plan two"));
         assertEquals(List.of(DesktopOnDisk.Did.WROTE),did(disk.pass()));
         assertArrayEquals(bytes("PK plan two"),Files.readAllBytes(planOnDisk));
+        assertFalse(store.fileFor(plan.id).isFile());assertFalse(store.fileFor(b.id).isFile());
         aged(planOnDisk,40);disk.pass();
-        // Changed on both sides: asked, and nothing written over until the owner says which (the owner, 2026-10-15).
-        store.replaceFile(plan.id,plan.kind,new ByteArrayInputStream(bytes("PK plan from the phone")),true);
+        // Changed on both sides: asked, and nothing written over until the owner says which (the owner, 2026-10-15). The
+        // version that came waits in the holding folder.
+        FolderMirrorTest.arrives(store,plan.id,work.id,"Plan.docx",bytes("PK plan from the phone"));
         Files.write(planOnDisk,bytes("PK plan from Word"));aged(planOnDisk,20);
         assertEquals(List.of(DesktopOnDisk.Did.BOTH),did(disk.pass()));
         assertEquals(DesktopOnDisk.ASK,disk.state(plan.id));assertEquals(Map.of(plan.id,"Plan.docx"),disk.filesAsked());
         assertEquals(List.of(),disk.pass());
         assertArrayEquals(bytes("PK plan from Word"),Files.readAllBytes(planOnDisk));
-        assertArrayEquals(bytes("PK plan from the phone"),store.bytesOf(store.file(plan.id)));
+        assertArrayEquals(bytes("PK plan from the phone"),store.waitingBytes(plan.id));
         // The file on this PC kept: taken in.
         disk.settleFile(plan.id,true);
         assertArrayEquals(bytes("PK plan from Word"),store.bytesOf(store.file(plan.id)));assertEquals("",disk.state(plan.id));
         aged(planOnDisk,15);assertEquals(List.of(),disk.pass());
         // Again, and Mininotes' version kept: written over the one on disk.
-        store.replaceFile(plan.id,plan.kind,new ByteArrayInputStream(bytes("PK plan, phone again")),true);
+        FolderMirrorTest.arrives(store,plan.id,work.id,"Plan.docx",bytes("PK plan, phone again"));
         Files.write(planOnDisk,bytes("PK plan, Word again"));aged(planOnDisk,10);
         assertEquals(List.of(DesktopOnDisk.Did.BOTH),did(disk.pass()));
         disk.settleFile(plan.id,false);
         assertArrayEquals(bytes("PK plan, phone again"),Files.readAllBytes(planOnDisk));assertEquals("",disk.state(plan.id));
+        assertFalse(store.holdingFor(plan.id).isFile());assertFalse(store.fileFor(plan.id).isFile());
     }
 
-    @Test public void renamedIsFollowedAndNothingIsEverDeleted() throws Exception {
+    @Test public void renamedIsFollowedAndDeletedOnDiskGoesToTheBin() throws Exception {
+        long[] now={1_000_000_000L};disk.clock=()->now[0];
         NoteStore.Shelf work=store.addCollectionIn(Things.HOME,"Work");
         NoteStore.Held plan=store.addFileExact(work.id,"Plan.docx",null,new ByteArrayInputStream(bytes("PK plan")));
         NoteStore.Held old=store.addFileExact(work.id,"Old.pdf",null,new ByteArrayInputStream(bytes("%PDF old")));
@@ -93,10 +97,13 @@ public class DesktopFolderFilesTest {
         store.renameFile(plan.id,"Plan final.docx");
         disk.pass();
         assertTrue(Files.isRegularFile(root.path().resolve("Plan final.docx")));assertFalse(Files.exists(renamed));
-        // Deleted on disk: lost, and still in Mininotes.
+        // Deleted on disk, its folder still there (the owner, 2026-12-22, answer a): seen gone a minute apart, then in the bin in Mininotes,
+        // where Put back finds it, never let go.
         Files.delete(root.path().resolve("Plan final.docx"));
-        assertEquals(List.of(DesktopOnDisk.Did.LOST),did(disk.pass()));
-        assertNotNull(store.file(plan.id));assertEquals(DesktopOnDisk.GONE,disk.state(plan.id));
+        assertEquals(List.of(),did(disk.pass()));
+        now[0]+=FolderMirror.GONE_FOR;
+        assertEquals(List.of(DesktopOnDisk.Did.DELETED),did(disk.pass()));
+        assertNotNull(store.file(plan.id));assertTrue(store.fileInBin(plan.id));
         // Deleted in Mininotes: the file on disk stays, and is not taken in again.
         store.drop(old.id);
         disk.pass();

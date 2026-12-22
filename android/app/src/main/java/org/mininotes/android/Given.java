@@ -51,11 +51,12 @@ final class Given {
         if(!said.isEmpty())return said;
         said=firstLine(text);
         if(!said.isEmpty())return said;
-        if(firstFile==null||firstFile.trim().isEmpty())return UNTITLED;
+        // A new note's title, made now: in the language in use, as a new Notepad's is. Kept as it is made, never read back.
+        if(firstFile==null||firstFile.trim().isEmpty())return Say.t(UNTITLED);
         String name=Attachment.named(firstFile);
         int dot=name.lastIndexOf('.');
         if(dot>0)name=name.substring(0,dot).trim();
-        return name.isEmpty()?UNTITLED:firstLine(name);
+        return name.isEmpty()?Say.t(UNTITLED):firstLine(name);
     }
 
     /**

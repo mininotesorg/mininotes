@@ -145,7 +145,7 @@ final class DesktopStamp {
         },d::failed);
     }
     private static byte[] bytesOf(Desktop d,NoteStore.Held file) throws Exception {
-        ByteArrayOutputStream bytes=new ByteArrayOutputStream();DesktopFiles.copyOut(d.context,d.store.fileFor(file.id).toPath(),bytes);return bytes.toByteArray();
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();DesktopFiles.copyOut(d.context,d.store,file.id,bytes);return bytes.toByteArray();
     }
 
     /**

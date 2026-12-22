@@ -243,7 +243,7 @@ final class DesktopOverview extends JComponent {
                 } else {
                     List<NoteStore.Branch> inside=pad.store.contents(one.id);
                     shown.add(new Object[]{one,new NoteStore.Branch(NoteStore.Branch.Kind.COLLECTION,one.id,"",pad.store.collectionName(one.id),
-                        inside.size()+" things",0,0,true,pad.store.colourOf(NoteStore.Branch.Kind.COLLECTION,one.id))});
+                        inside.size()==1?Say.t("1 thing"):Say.t("{0} things",inside.size()),0,0,true,pad.store.colourOf(NoteStore.Branch.Kind.COLLECTION,one.id))});
                 }
             }
             // Each card's icon or picture, read in one go for them all.
@@ -276,7 +276,7 @@ final class DesktopOverview extends JComponent {
         Card(Overview.Open one,Object what,NoteStore.Branch look) {
             super(null);this.one=one;this.what=what;this.look=look;
             setOpaque(false);setPreferredSize(new Dimension(WIDE,HIGH));setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            getAccessibleContext().setAccessibleName((one.kind==Overview.Kind.NOTE?"The note ":"The folder ")+name());
+            getAccessibleContext().setAccessibleName(one.kind==Overview.Kind.NOTE?Say.t("The note {0}",name()):Say.t("The folder {0}",name()));
             putClientProperty(DesktopHome.MENU,(java.util.function.Supplier<JPopupMenu>)this::menu);
             addMouseListener(new MouseAdapter(){
                 public void mouseClicked(MouseEvent e) {

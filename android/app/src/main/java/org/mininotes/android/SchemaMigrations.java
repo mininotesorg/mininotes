@@ -12,7 +12,7 @@ import java.util.List;
  * types, so the version rules are unit tested without a device.
  */
 final class SchemaMigrations {
-    static final int VERSION=66;
+    static final int VERSION=67;
 
     /** Every pad starts with one collection holding one book, so writing never begins with a decision. */
     static final String FIRST_COLLECTION="collection-first", FIRST_BOOK="book-first";
@@ -508,9 +508,10 @@ final class SchemaMigrations {
         }
     }
     static final List<Checked> CHECKED=List.of(
-        new Checked(BEFORE_THINGS,"The notebook could not be moved to notes and collections: ","moved to notes and collections",
+        // What is said when refused is one sentence per step, in the language in use: {0} what differs, {1} the build that opens it.
+        new Checked(BEFORE_THINGS,"The notebook could not be moved to notes and collections: {0}. Nothing was changed; {1} still opens it.","moved to notes and collections",
             COUNTED,COUNT_BEFORE,COUNT_AFTER),
-        new Checked(BEFORE_HOME_FILES,"The received files could not be moved to Home: ","received files moved to Home",
+        new Checked(BEFORE_HOME_FILES,"The received files could not be moved to Home: {0}. Nothing was changed; {1} still opens it.","received files moved to Home",
             COUNTED_HOME,COUNT_BEFORE_HOME,COUNT_AFTER_HOME));
 
     /** Which build opens a notebook left at this version, for the words a refused upgrade ends with. */
@@ -523,11 +524,11 @@ final class SchemaMigrations {
 
     static String differs(String[] names,long[] before,long[] after) {
         if(before==null||after==null||before.length!=names.length||after.length!=names.length)
-            return "the counts could not be taken";
+            return Say.t("the counts could not be taken");
         StringBuilder said=new StringBuilder();
         for(int at=0;at<names.length;at++)
-            if(before[at]!=after[at])said.append(said.length()==0?"":", ").append(names[at]).append(' ')
-                .append(before[at]).append(" became ").append(after[at]);
+            // Each count said whole in the language in use, its name too: these words go on the refusal's screen.
+            if(before[at]!=after[at])said.append(said.length()==0?"":", ").append(Say.t("{0} {1} became {2}",Say.t(names[at]),before[at],after[at]));
         return said.length()==0?null:said.toString();
     }
 
@@ -948,6 +949,16 @@ final class SchemaMigrations {
     private static final String[] TAB_NUMBERS={
         "ALTER TABLE tab_looks ADD COLUMN numbers INTEGER",
     };
+    /**
+     * A folder kept outside on several of the owner's devices (decisions 379, 380a): what was put in the bin, or put back, of
+     * what is in such a folder, with when it was decided, so the deletion goes to the owner's other devices and an older word
+     * never undoes a newer one (mirrorbin); and where each of the owner's other devices keeps a folder outside, as its card
+     * says, for the line "Also on {device}: …" (mirrorelse). Both start empty: nothing kept before changes.
+     */
+    private static final String[] MIRRORS={
+        "CREATE TABLE IF NOT EXISTS mirrorbin(id TEXT PRIMARY KEY, kind TEXT NOT NULL, binned INTEGER NOT NULL DEFAULT 1, at INTEGER NOT NULL DEFAULT 0)",
+        "CREATE TABLE IF NOT EXISTS mirrorelse(id TEXT NOT NULL, address TEXT NOT NULL, line TEXT NOT NULL DEFAULT '', PRIMARY KEY(id,address))",
+    };
     private static final String[] WAITED={
         "ALTER TABLE history ADD COLUMN waited INTEGER NOT NULL DEFAULT -1",
         "CREATE TABLE IF NOT EXISTS waiting(address TEXT NOT NULL, thing TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, since INTEGER NOT NULL, PRIMARY KEY(address,thing))",
@@ -1084,6 +1095,8 @@ final class SchemaMigrations {
         WAITED,
         // 65 -> 66: each tab's line numbers in the margin.
         TAB_NUMBERS,
+        // 66 -> 67: deletions in a folder kept outside, and where the owner's other devices keep one (decision 380).
+        MIRRORS,
     };
 
     /** The one collection and the one book a pad cannot be without, for a restore that carries neither. */
@@ -1157,6 +1170,7 @@ final class SchemaMigrations {
         Collections.addAll(statements,TAB_LOOKS);
         Collections.addAll(statements,WAITED);
         Collections.addAll(statements,TAB_NUMBERS);
+        Collections.addAll(statements,MIRRORS);
         return statements;
     }
 

@@ -231,7 +231,7 @@ final class PeopleBox {
         TextView word=a.label("‹  "+to,MainActivity.QUIET,a.MUTED);
         word.setGravity(Gravity.CENTER_VERTICAL);word.setMinHeight(a.dp(48));word.setPadding(0,0,a.dp(12),0);
         word.setSingleLine(true);word.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        word.setContentDescription("Back to "+to);word.setBackgroundResource(a.touchFeedback());
+        word.setContentDescription(Say.t("Back to {0}",to));word.setBackgroundResource(a.touchFeedback());
         word.setOnClickListener(v->back.run());
         return word;
     }
@@ -252,7 +252,7 @@ final class PeopleBox {
         if(before!=null)entry.addView(before);
         TextView on=a.label("›",MainActivity.READING,a.MUTED);on.setPadding(a.dp(10),0,0,a.dp(2));entry.addView(on);
         entry.setBackgroundResource(a.touchFeedback());entry.setOnClickListener(v->go.run());
-        entry.setContentDescription(under==null||under.isEmpty()?name:name+", "+under);
+        entry.setContentDescription(Say.t(under==null||under.isEmpty()?"{0}":"{0}, {1}",name,Say.t(under)));
         return entry;
     }
 
@@ -303,7 +303,7 @@ final class PeopleBox {
         GradientDrawable edge=new GradientDrawable();edge.setCornerRadius(a.dp(18));
         edge.setColor(in?MainActivity.mix(a.CARD,a.ACCENT,0.16f):0);
         edge.setStroke(Math.max(1,a.dp(1)),in?MainActivity.mix(a.CARD,a.ACCENT,0.4f):a.MUTED);
-        chip.setBackground(edge);chip.setContentDescription(says);chip.setOnClickListener(v->flip.run());
+        chip.setBackground(edge);chip.setContentDescription(Say.t(says));chip.setOnClickListener(v->flip.run());
         return chip;
     }
 
@@ -326,7 +326,7 @@ final class PeopleBox {
         one.addView(word,new LinearLayout.LayoutParams(-1,-2));
         View under=new View(a);under.setBackgroundColor(shown?a.ACCENT:a.LINE);
         one.addView(under,new LinearLayout.LayoutParams(-1,a.dp(shown?3:1)));
-        one.setContentDescription(name+" view"+(shown?", shown":""));
+        one.setContentDescription(Say.t(shown?"{0} view, shown":"{0} view",Say.t(name)));
         one.setBackgroundResource(a.touchFeedback());
         one.setOnClickListener(v->{if(groupsView==groups)return;groupsView=groups;top().scroll=0;laid=null;draw();});
         return one;
@@ -548,7 +548,7 @@ final class PeopleBox {
             // Whoever is not in it yet, dropped down under the members: a tap adds, and the list stays for the next one.
             TextView turn=a.label(at.adding?"▴":"▾",MainActivity.QUIET,a.MUTED);turn.setPadding(a.dp(12),0,0,0);
             LinearLayout add=line("Add people",turn);add.setBackgroundResource(a.touchFeedback());
-            add.setContentDescription(at.adding?"Add people, shown":"Add people");
+            add.setContentDescription(Say.t(at.adding?"Add people, shown":"Add people"));
             add.setOnClickListener(v->{at.adding=!at.adding;draw();});
             body.addView(add);
             if(at.adding) {
@@ -594,7 +594,7 @@ final class PeopleBox {
         words.addView(a.line(one.said(),MainActivity.READING,a.INK));
         if(under!=null)words.addView(a.label(under,MainActivity.QUIET,a.MUTED));
         words.setBackgroundResource(a.touchFeedback());
-        words.setContentDescription("Who has "+one.said());
+        words.setContentDescription(Say.t("Who has “{0}”",one.said()));
         words.setOnClickListener(v->a.sharedWith(one.scope,one.target,one.name));
         words.setOnLongClickListener(v->{if(may&&remove!=null&&!one.owner)a.heldMenu(v,null,"Who has it…",(Runnable)()->a.sharedWith(one.scope,one.target,one.name),null,"Remove",remove);
             else a.heldMenu(v,null,"Who has it…",(Runnable)()->a.sharedWith(one.scope,one.target,one.name));return true;});
@@ -607,10 +607,10 @@ final class PeopleBox {
             // A role this phone may not give is still where the list starts from: shown, ticked, above the ones that may be chosen.
             final List<Sharing.Level> shown=new ArrayList<>(one.give);
             if(!shown.contains(now)){shown.add(now);java.util.Collections.sort(shown,(x,y)->y.ordinal()-x.ordinal());}
-            set.setContentDescription(one.said()+", "+role+". "+does+" Tap to change.");
+            set.setContentDescription(Say.t("{0}, {1}. {2} Tap to change.",one.said(),Say.t(role),Say.t(does)));
             set.setOnClickListener(v->a.rolesDown(set,shown,now,picked,null,"Remove",remove));
         } else {
-            set.setContentDescription(one.said()+", "+role+". "+does);
+            set.setContentDescription(Say.t("{0}, {1}. {2}",one.said(),Say.t(role),Say.t(does)));
             set.setOnClickListener(v->a.roleSays(set,role,does));
         }
         line.addView(set);
@@ -779,7 +779,7 @@ final class PeopleBox {
                 a.saidState();a.refresh();a.refreshOwed();
                 a.busyDone(job,told?Say.t("Removed {0}",who.name):Say.t("Removed. {0} is told when their phone is next open.",who.name));
             },e->{a.busyDone(job,null);a.alert(Say.t("Removed here. {0} could not be told yet; this phone tells them again by itself.",who.name));});
-        },e->{a.busyDone(job,null);a.alert(e instanceof IllegalStateException?Say.t("{0} Nothing was changed.",e.getMessage()):"Could not save that. Nothing was changed.");});
+        },e->{a.busyDone(job,null);a.alert(e instanceof IllegalStateException?Say.t("{0} Nothing was changed.",Say.t(e.getMessage())):"Could not save that. Nothing was changed.");});
     }
 
     // ---- Share with -------------------------------------------------------------------------------------------
@@ -878,17 +878,17 @@ final class PeopleBox {
             final TextView set=a.label(given==null?Groups.ADD+"  ▾":r.give.isEmpty()?given.level.words():given.level.words()+"  ▾",MainActivity.QUIET,a.MUTED);
             set.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);set.setMinHeight(a.dp(48));set.setPadding(a.dp(12),0,0,0);set.setBackgroundResource(a.touchFeedback());
             if(given==null) {
-                set.setContentDescription("Share with "+name);
+                set.setContentDescription(Say.t("Share with {0}",name));
                 set.setOnClickListener(v->a.rolesDown(set,r.give,null,share));
             } else if(r.give.isEmpty()) {
-                set.setContentDescription(name+", "+given.level.words()+". "+given.level.does());
+                set.setContentDescription(Say.t("{0}, {1}. {2}",name,Say.t(given.level.words()),Say.t(given.level.does())));
                 set.setOnClickListener(v->a.roleSays(set,given.level.words(),given.level.does()));
             } else {
                 final List<Sharing.Level> shown=new ArrayList<>(r.give);
                 if(!shown.contains(given.level)){shown.add(given.level);java.util.Collections.sort(shown,(x,y)->y.ordinal()-x.ordinal());}
-                set.setContentDescription(name+", "+given.level.words()+". "+given.level.does()+" Tap to change.");
+                set.setContentDescription(Say.t("{0}, {1}. {2} Tap to change.",name,Say.t(given.level.words()),Say.t(given.level.does())));
                 // Remove asks first, as in Who has access: everybody in the group who has it only through it stops having it.
-                set.setOnClickListener(v->a.rolesDown(set,shown,given.level,share,null,"Remove",(Runnable)()->a.new Box().setTitle("Remove "+name+"?")
+                set.setOnClickListener(v->a.rolesDown(set,shown,given.level,share,null,"Remove",(Runnable)()->a.new Box().setTitle(Say.t("Remove {0}?",name))
                     .setMessage("They stop getting changes. Their copy stays on their device, and they are told. Anybody given it directly keeps it.")
                     .setPositiveButton("Remove",(d,w)->share.accept(Sharing.Level.GONE)).setNegativeButton("Cancel",null).show()));
             }
@@ -897,7 +897,7 @@ final class PeopleBox {
         LinearLayout line=new LinearLayout(a);line.setGravity(Gravity.CENTER_VERTICAL);line.setMinimumHeight(a.dp(52));
         TextView fold=a.line((open?"▾  ":"▸  ")+Groups.counted(name,in.size(),devices),MainActivity.READING,a.INK);
         fold.setGravity(Gravity.CENTER_VERTICAL);fold.setMinHeight(a.dp(48));fold.setBackgroundResource(a.touchFeedback());
-        fold.setContentDescription((open?"Hide who is in ":"Show who is in ")+name);
+        fold.setContentDescription(Say.t(open?"Hide who is in {0}":"Show who is in {0}",name));
         fold.setOnClickListener(v->{if(!unfolded.remove(id))unfolded.add(id);drawWith();});
         line.addView(fold,new LinearLayout.LayoutParams(0,-2,1));
         if(right!=null)line.addView(right);
@@ -934,7 +934,7 @@ final class PeopleBox {
         final boolean follow=follows,grouped=stands.how==NoteStore.Stands.GROUP;
         final TextView set=a.label(said+"  ▾",MainActivity.QUIET,a.MUTED);
         set.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);set.setMinHeight(a.dp(48));set.setPadding(a.dp(12),0,0,0);set.setBackgroundResource(a.touchFeedback());
-        set.setContentDescription(stands.has()?who.name+", "+said+". Tap to change.":stands.how==NoteStore.Stands.REMOVED||here?who.name+" was removed. Tap to change.":"Share with "+who.name);
+        set.setContentDescription(Say.t(stands.has()?"{0}, {1}. Tap to change.":stands.how==NoteStore.Stands.REMOVED||here?"{0} was removed. Tap to change.":"Share with {0}",who.name,Say.t(said)));
         final Sharing.Level now=stands.how==NoteStore.Stands.OWN||above?stands.level:null;
         final List<Sharing.Level> shown=new ArrayList<>(r.give);
         if(now!=null&&!shown.contains(now)){shown.add(now);java.util.Collections.sort(shown,(x,y)->y.ordinal()-x.ordinal());}

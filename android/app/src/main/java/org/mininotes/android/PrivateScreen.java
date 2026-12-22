@@ -73,6 +73,14 @@ final class PrivateScreen {
     private final Handler later=new Handler(Looper.getMainLooper());
     private final Map<Slots.Space,PrivateSpace> open=new IdentityHashMap<>();
     private PrivateSpace shown;
+    /**
+     * Whether an id is a private note or folder in a space open now: never written out of the app as a file (decision 162),
+     * as the PC asks. Asked from the notebook's worker; when it cannot be told, the answer is yes, and nothing is written.
+     */
+    boolean holds(String id) {
+        try{for(PrivateSpace space:new java.util.ArrayList<>(open.values()))if(space.thing(id)!=null)return true;return false;}
+        catch(RuntimeException moving){return true;}
+    }
     private FrameLayout screen;
     private String folder="",note;private boolean inBin,full,picking,inFront;
     private long lastUse;
@@ -195,7 +203,7 @@ final class PrivateScreen {
         field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
         field.setImeOptions(EditorInfo.IME_ACTION_GO|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        field.setHint(hint);field.setHintTextColor(a.MUTED);field.setTextColor(a.INK);field.setSingleLine(true);
+        field.setHint(Say.t(hint));field.setHintTextColor(a.MUTED);field.setTextColor(a.INK);field.setSingleLine(true);
         field.setText(already);field.setSelection(already.length());
         // The card holds the field and an eye at its right that shows the characters while it is held (decision 116).
         GradientDrawable box=new GradientDrawable();box.setColor(a.CARD);box.setCornerRadius(a.dp(12));box.setStroke(Math.max(1,a.dp(1)),a.LINE);
@@ -215,8 +223,8 @@ final class PrivateScreen {
             // Waiting, the field keeps the keyboard and swallows what is typed: greyed out, it let the keyboard go back to
             // the note, and keys typed while the password was tried went into the note (seen on the Graphene, 2026-10-06).
             // No blinking caret while it says Opening, so it does not look as if it wants typing (decision 116).
-            public void waiting(String words){held[0]=true;field.setText("");field.setCursorVisible(false);field.setHint(words);}
-            public void again(String asked,java.util.function.BiConsumer<char[],Box> then){next[0]=then;held[0]=false;field.setText("");field.setCursorVisible(true);field.setHint(asked);field.requestFocus();}
+            public void waiting(String words){held[0]=true;field.setText("");field.setCursorVisible(false);field.setHint(Say.t(words));}
+            public void again(String asked,java.util.function.BiConsumer<char[],Box> then){next[0]=then;held[0]=false;field.setText("");field.setCursorVisible(true);field.setHint(Say.t(asked));field.requestFocus();}
             public void close(){done[0]=true;field.setText("");if(popup.isShowing())popup.dismiss();}
         };
         popup.setOnDismissListener(()->{if(!done[0]){done[0]=true;field.setText("");away.run();}});
@@ -324,7 +332,7 @@ final class PrivateScreen {
         LinearLayout top=new LinearLayout(a);top.setGravity(Gravity.CENTER_VERTICAL);top.setPadding(a.dp(8),a.dp(6),a.dp(8),a.dp(6));
         // Always there: ‹ goes up a level, and at the top it closes, as the phone's Back does. No Close (the owner,
         // 2026-10-06: "we don't need the close, the back button should be enough"; decision 114).
-        back=a.label("‹",MainActivity.READING+8,a.INK);back.setPadding(a.dp(12),a.dp(4),a.dp(12),a.dp(4));back.setContentDescription("Back");
+        back=a.label("‹",MainActivity.READING+8,a.INK);back.setPadding(a.dp(12),a.dp(4),a.dp(12),a.dp(4));back.setContentDescription(Say.t("Back"));
         back.setBackgroundResource(a.borderlessFeedback());back.setOnClickListener(v->back());
         top.addView(back);
         LinearLayout.LayoutParams locked=new LinearLayout.LayoutParams(a.dp(18),a.dp(22));locked.setMargins(a.dp(4),0,0,0);
@@ -365,7 +373,7 @@ final class PrivateScreen {
         p.setGravity(Gravity.CENTER);p.setIncludeFontPadding(false);
         GradientDrawable disc=new GradientDrawable();disc.setShape(GradientDrawable.OVAL);disc.setColor(a.ACCENT);
         p.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x40FFFFFF),disc,null));
-        p.setElevation(a.dp(6));p.setContentDescription("New");
+        p.setElevation(a.dp(6));p.setContentDescription(Say.t("New"));
         p.setOnClickListener(v->plusMenu(v));
         return p;
     }
@@ -404,7 +412,7 @@ final class PrivateScreen {
     }
 
     private TextView round(String sign,String says,View.OnClickListener does) {
-        TextView t=a.label(sign,MainActivity.READING+6,a.INK);t.setGravity(Gravity.CENTER);t.setContentDescription(says);
+        TextView t=a.label(sign,MainActivity.READING+6,a.INK);t.setGravity(Gravity.CENTER);t.setContentDescription(Say.t(says));
         t.setMinWidth(a.dp(48));t.setMinHeight(a.dp(48));t.setBackgroundResource(a.borderlessFeedback());t.setOnClickListener(does);
         return t;
     }
@@ -446,14 +454,14 @@ final class PrivateScreen {
         GridLayout.LayoutParams place=new GridLayout.LayoutParams();place.width=cell;place.height=GridLayout.LayoutParams.WRAP_CONTENT;tile.setLayoutParams(place);
         int inside=t.folder?shown.in(t.id).size():0;
         NoteStore.Branch face=new NoteStore.Branch(t.folder?NoteStore.Branch.Kind.COLLECTION:NoteStore.Branch.Kind.PAGE,t.id,t.parent,t.name(),
-            t.folder?(inside==1?"1 thing":inside+" things"):"",0,0,t.folder,t.colour);
+            t.folder?(inside==1?Say.t("1 thing"):Say.t("{0} things",inside)):"",0,0,t.folder,t.colour);
         face.tone=t.tone;
         int side=Math.max(a.dp(40),Math.min(a.dp(72),cell-a.dp(28)));
         tile.addView(IconFace.view(a,face,side),new LinearLayout.LayoutParams(side,side));
         TextView name=a.label(t.name(),MainActivity.READING,a.INK);name.setGravity(Gravity.CENTER);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
         name.setPadding(0,a.dp(6),0,0);tile.addView(name,new LinearLayout.LayoutParams(-1,-2));
         tile.setBackgroundResource(a.touchFeedback());
-        tile.setContentDescription((t.folder?"Folder ":"Note ")+t.name());
+        tile.setContentDescription(Say.t(t.folder?"The folder {0}":"The note {0}",t.name()));
         tile.setOnClickListener(v->openThing(t));
         tile.setOnLongClickListener(v->{thingMenu(t,v);return true;});
         return tile;
@@ -469,7 +477,7 @@ final class PrivateScreen {
         boolean untitled=open!=null&&open.title.trim().isEmpty();
         heading.setText(inBin?Say.t("Bin"):open!=null?(untitled?Say.t("Title"):open.title.trim()):in!=null?in.name():Say.t("Private"));
         heading.setTextColor(untitled?a.MUTED:a.INK);
-        heading.setContentDescription(open!=null?"This note's title. Tap to change it.":null);
+        heading.setContentDescription(Say.t(open!=null?"This note's title. Tap to change it.":null));
         heading.setOnClickListener(open==null?null:v->titled(open));
         heading.setClickable(open!=null);
     }
@@ -494,7 +502,7 @@ final class PrivateScreen {
         view.setPadding(0,0,0,a.dp(72));
         page=new Pad(a,Tint.known(t.colour)?Tint.over(t.colour,a.LINE,a.wash(t.tone,0.35f,1f),a.darkPaper()):a.LINE);
         page.setGravity(Gravity.TOP);page.setTextColor(a.INK);page.setTextSize(17);page.setLineSpacing(a.dp(6),1f);
-        page.setPadding(0,a.dp(2),0,a.dp(24));page.setHint(Say.t("Write."));page.setHintTextColor(a.MUTED);page.setContentDescription("Private note");
+        page.setPadding(0,a.dp(2),0,a.dp(24));page.setHint(Say.t("Write."));page.setHintTextColor(a.MUTED);page.setContentDescription(Say.t("Private note"));
         page.setImeOptions(page.getImeOptions()|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         page.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         page.copiedPrivately=this::noteCopied;
@@ -543,7 +551,7 @@ final class PrivateScreen {
                     LinearLayout.LayoutParams at=new LinearLayout.LayoutParams(a.dp(32),a.dp(32));at.setMargins(0,0,a.dp(8),0);chip.addView(face,at);}
             }
             chip.addView(a.label(k.name+"  ·  "+size(k.bytes),MainActivity.QUIET,a.INK));
-            chip.setContentDescription(k.name);
+            chip.setContentDescription(Say.t("{0}",k.name));
             chip.setOnClickListener(v->{if(k.picture)view(k);else fileMenu(k);});
             chip.setOnLongClickListener(v->{fileMenu(k);return true;});
             LinearLayout.LayoutParams gap=new LinearLayout.LayoutParams(-2,-2);gap.setMargins(0,0,a.dp(8),0);
@@ -580,7 +588,7 @@ final class PrivateScreen {
     /** A binned thing as a tile, its menu offering Put back and Delete for good (decision 117). */
     private View binTile(final PrivateSpace.Thing t,int cell) {
         View tile=tile(t,cell);
-        tile.setContentDescription((t.folder?"Folder ":"Note ")+t.name()+". In the bin.");
+        tile.setContentDescription(Say.t(t.folder?"The folder {0}. In the bin.":"The note {0}. In the bin.",t.name()));
         tile.setOnClickListener(v->binItemMenu(t,v));
         tile.setOnLongClickListener(v->{binItemMenu(t,v);return true;});
         return tile;
@@ -705,7 +713,7 @@ final class PrivateScreen {
                 ring.setStroke(a.dp(c==t.colour?3:1),c==t.colour?a.INK:a.LINE);
                 blob.setBackground(ring);
                 reach.addView(blob,new FrameLayout.LayoutParams(a.dp(20),a.dp(20),Gravity.CENTER));
-                reach.setContentDescription(Tint.NAMES[c]+" for "+t.name());
+                reach.setContentDescription(Say.t("Colour {0} for {1}",Say.t(Tint.NAMES[c]),t.name()));
                 reach.setOnClickListener(v->{close();shown.colour(t.id,which);write();draw();});
                 colours.addView(reach,new LinearLayout.LayoutParams(0,-2,1));
             }
@@ -918,7 +926,7 @@ final class PrivateScreen {
     /** The eye: it shows the field's characters while it is pressed, and masks them again when let go. */
     private View eye(final EditText field) {
         final Eye icon=new Eye(a,a.darkPaper()?PrivateSpace.LOCK_DARK:PrivateSpace.LOCK);
-        icon.setBackgroundResource(a.borderlessFeedback());icon.setContentDescription("Hold to show the password");
+        icon.setBackgroundResource(a.borderlessFeedback());icon.setContentDescription(Say.t("Hold to show the password"));
         icon.setOnTouchListener((v,e)->{
             int action=e.getActionMasked();
             if(action==MotionEvent.ACTION_DOWN){reveal(field,true);icon.open(true);v.setPressed(true);}
@@ -1054,7 +1062,7 @@ final class PrivateScreen {
         if(picture==null){fileMenu(k);return;}
         final FrameLayout over=new FrameLayout(a);over.setBackgroundColor(0xF0000000);over.setClickable(true);
         ImageView shownPicture=new ImageView(a);shownPicture.setImageBitmap(picture);shownPicture.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        shownPicture.setContentDescription(k.name);
+        shownPicture.setContentDescription(Say.t("{0}",k.name));
         over.addView(shownPicture,new FrameLayout.LayoutParams(-1,-1));
         TextView save=a.label("Save a copy",MainActivity.READING,0xFFFFFFFF);save.setPadding(a.dp(20),a.dp(14),a.dp(20),a.dp(14));
         save.setOnClickListener(v->saveCopy(k));
