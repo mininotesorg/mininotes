@@ -59,12 +59,13 @@ final class Attachment {
 
     /** How big it is, said the way a person would say it. */
     static String size(long bytes) {
-        if(bytes<0)return "0 bytes";
-        if(bytes<1024)return bytes+(bytes==1?" byte":" bytes");
-        if(bytes<1024*1024)return Math.round(bytes/1024f)+" KB";
+        // The unit in the language chosen ("Ko", "Mo", "КБ"), one template each; the number as it always was.
+        if(bytes<0)return Say.t("{0} bytes","0");
+        if(bytes<1024)return bytes==1?Say.t("1 byte"):Say.t("{0} bytes",String.valueOf(bytes));
+        if(bytes<1024*1024)return Say.t("{0} KB",String.valueOf(Math.round(bytes/1024f)));
         double mb=bytes/(1024d*1024d);
-        if(mb<10)return Math.round(mb*10)/10d+" MB";
-        return Math.round(mb)+" MB";
+        if(mb<10)return Say.t("{0} MB",String.valueOf(Math.round(mb*10)/10d));
+        return Say.t("{0} MB",String.valueOf(Math.round(mb)));
     }
 
     /** Whether one file is more than a pad will take. */

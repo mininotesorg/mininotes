@@ -77,7 +77,7 @@ final class FirstShare {
     /** Said once it is refused. */
     static String refusedSaid(boolean told,int reached) {
         if(!told)return Say.t("Refused quietly. It is deleted here");
-        return Say.t(reached>0?"Refused, and they were told. It is deleted here":"Refused. They could not be reached now, so they were not told. It is deleted here");
+        return Say.t(reached>0?"Refused, and they were told. It is deleted here":"Refused and deleted here. They could not be reached, so tell them yourself");
     }
 
     /** The sender's notice: "Parisa refused “Saturday market”", and their words under it where they wrote any. */

@@ -3827,5 +3827,14 @@
  "Stop moving": "移動をやめる",
  "Stop copying": "コピーをやめる",
  "In a folder kept in step on this PC": "この PC の同期しているフォルダーの中にあります",
- "in a folder kept in step on this phone": "このスマートフォンの同期しているフォルダーの中にあります"
+ "in a folder kept in step on this phone": "このスマートフォンの同期しているフォルダーの中にあります",
+ "Refused and deleted here. They could not be reached, so tell them yourself": "拒否して、ここから削除しました。相手に接続できなかったので、ご自身でお伝えください",
+ "Get this version from mininotes.org instead. The download did not match its checksum, so nothing was installed.": "このバージョンは mininotes.org から入手してください。ダウンロードがチェックサムと一致しなかったため、何もインストールしていません。",
+ "Get this version from mininotes.org instead. The release has no checksum to check it against, so nothing was installed.": "このバージョンは mininotes.org から入手してください。リリースに照合用のチェックサムがないため、何もインストールしていません。",
+ "Try again in a few minutes. GitHub did not answer the check (HTTP {0}).": "数分後にもう一度お試しください。GitHub が確認に応答しませんでした（HTTP {0}）。",
+ "Try again in a few minutes. GitHub's answer was not a version.": "数分後にもう一度お試しください。GitHub の応答はバージョンではありませんでした。",
+ "{0} bytes": "{0} バイト",
+ "1 byte": "1 バイト",
+ "{0} KB": "{0} KB",
+ "{0} MB": "{0} MB"
 }

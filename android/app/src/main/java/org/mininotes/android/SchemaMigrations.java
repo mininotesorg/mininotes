@@ -12,7 +12,7 @@ import java.util.List;
  * types, so the version rules are unit tested without a device.
  */
 final class SchemaMigrations {
-    static final int VERSION=67;
+    static final int VERSION=68;
 
     /** Every pad starts with one collection holding one book, so writing never begins with a decision. */
     static final String FIRST_COLLECTION="collection-first", FIRST_BOOK="book-first";
@@ -959,6 +959,15 @@ final class SchemaMigrations {
         "CREATE TABLE IF NOT EXISTS mirrorbin(id TEXT PRIMARY KEY, kind TEXT NOT NULL, binned INTEGER NOT NULL DEFAULT 1, at INTEGER NOT NULL DEFAULT 0)",
         "CREATE TABLE IF NOT EXISTS mirrorelse(id TEXT NOT NULL, address TEXT NOT NULL, line TEXT NOT NULL DEFAULT '', PRIMARY KEY(id,address))",
     };
+    /**
+     * The texts a note's senders said their note held before the one taken from them, by {@link Arriving#trace}: behind
+     * what is here although this device never held them (the owner, 2026-12-23: a paragraph being typed on the PC came
+     * back several times over, each an earlier state of it that another device had passed on). Starts empty: nothing
+     * kept before changes. See {@link NoteStore#heldHere}.
+     */
+    private static final String[] BEHIND={
+        "CREATE TABLE IF NOT EXISTS behind(note TEXT NOT NULL, trace TEXT NOT NULL, at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(note,trace))",
+    };
     private static final String[] WAITED={
         "ALTER TABLE history ADD COLUMN waited INTEGER NOT NULL DEFAULT -1",
         "CREATE TABLE IF NOT EXISTS waiting(address TEXT NOT NULL, thing TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, since INTEGER NOT NULL, PRIMARY KEY(address,thing))",
@@ -1097,6 +1106,8 @@ final class SchemaMigrations {
         TAB_NUMBERS,
         // 66 -> 67: deletions in a folder kept outside, and where the owner's other devices keep one (decision 380).
         MIRRORS,
+        // 67 -> 68: the texts behind a note that came by way of another device.
+        BEHIND,
     };
 
     /** The one collection and the one book a pad cannot be without, for a restore that carries neither. */
@@ -1171,6 +1182,7 @@ final class SchemaMigrations {
         Collections.addAll(statements,WAITED);
         Collections.addAll(statements,TAB_NUMBERS);
         Collections.addAll(statements,MIRRORS);
+        Collections.addAll(statements,BEHIND);
         return statements;
     }
 

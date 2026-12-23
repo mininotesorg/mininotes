@@ -9796,13 +9796,13 @@ public final class MainActivity extends Activity {
             try {
                 // The checksum first: it is small, and a release without one is not one to fetch from.
                 digest=Update.digest(fetchText(Update.asset(SOURCE,newest)+".sha256"));
-                if(digest.isEmpty())throw new IllegalStateException("The release carries no readable checksum, so the file could not be checked. Nothing was installed.");
+                if(digest.isEmpty())throw new IllegalStateException("Get this version from mininotes.org instead. The release has no checksum to check it against, so nothing was installed.");
                 got=fetchFile(Update.asset(SOURCE,newest),apk,job,newest);
             } catch(java.io.IOException notNow) {
                 apk.delete();
                 throw new IllegalStateException("Could not reach the repository. Nothing was changed.");
             }
-            if(!got.equals(digest)){apk.delete();throw new IllegalStateException("The file did not match the checksum published beside it. Nothing was installed.");}
+            if(!got.equals(digest)){apk.delete();throw new IllegalStateException("Get this version from mininotes.org instead. The download did not match its checksum, so nothing was installed.");}
             busySay(job,Say.t("Checking v{0}…",newest));
             android.content.pm.PackageManager packages=getPackageManager();
             @SuppressWarnings("deprecation")

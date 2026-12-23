@@ -3827,5 +3827,14 @@
  "Stop moving": "停止移动",
  "Stop copying": "停止复制",
  "In a folder kept in step on this PC": "位于这台电脑上保持同步的文件夹中",
- "in a folder kept in step on this phone": "位于这部手机上保持同步的文件夹中"
+ "in a folder kept in step on this phone": "位于这部手机上保持同步的文件夹中",
+ "Refused and deleted here. They could not be reached, so tell them yourself": "已拒绝并在这里删除。无法联系到对方，请自行告知",
+ "Get this version from mininotes.org instead. The download did not match its checksum, so nothing was installed.": "请改从 mininotes.org 获取此版本。下载内容与其校验和不符，因此未安装任何内容。",
+ "Get this version from mininotes.org instead. The release has no checksum to check it against, so nothing was installed.": "请改从 mininotes.org 获取此版本。该发布没有可供核对的校验和，因此未安装任何内容。",
+ "Try again in a few minutes. GitHub did not answer the check (HTTP {0}).": "请过几分钟再试。GitHub 未响应检查（HTTP {0}）。",
+ "Try again in a few minutes. GitHub's answer was not a version.": "请过几分钟再试。GitHub 的回应不是版本号。",
+ "{0} bytes": "{0} 字节",
+ "1 byte": "1 字节",
+ "{0} KB": "{0} KB",
+ "{0} MB": "{0} MB"
 }

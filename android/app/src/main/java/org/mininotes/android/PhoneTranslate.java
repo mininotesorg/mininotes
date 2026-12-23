@@ -286,5 +286,5 @@ final class PhoneTranslate {
         return Say.t("{0} is not available yet. The languages marked ✓ are ready on this phone.",String.join(", ",missing));
     }
 
-    static String megabytes(long bytes){return Math.max(1,Math.round(bytes/1_000_000.0))+" MB";}
+    static String megabytes(long bytes){return Say.t("{0} MB",String.valueOf(Math.max(1,Math.round(bytes/1_000_000.0))));}
 }

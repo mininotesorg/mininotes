@@ -1,0 +1,6 @@
+The first version on F-Droid.
+
+• Text no longer repeats while you type in a note that three or more devices share.
+• Three messages now say what to do first, and file sizes are in your language.
+• Since 0.4.073: Sync a folder (a folder of the device kept in step with Mininotes and shared), Copy to beside Move to, every word on screen in the chosen language.
+• Updates come from F-Droid: this build has no installer of its own.

@@ -41,14 +41,17 @@ public class ThreeDevicesTest {
             return found;
         }
         /** NoteStore.history: what it says now, then what it kept, newest first. */
+        /** What senders said their notes held before the texts taken from them, newest first (NoteStore's table "behind"). */
+        final List<String> behind=new ArrayList<>();
         List<String> history() {
-            List<String> out=new ArrayList<>();out.add(Arriving.trace(text));
-            for(int at=versions.size()-1;at>=0;at--){String one=Arriving.trace((String)versions.get(at)[2]);if(!out.contains(one))out.add(one);}
-            return out;
+            List<String> kept=new ArrayList<>();
+            for(int at=versions.size()-1;at>=0;at--)kept.add(Arriving.trace((String)versions.get(at)[2]));
+            return Behind.history(Arriving.trace(text),kept,behind,Parcel.HISTORY_MOST);
         }
         Set<String> heldHere() {
             Set<String> out=new HashSet<>();
             for(Object[] one:versions)out.add(Arriving.trace((String)one[2]));
+            out.addAll(behind);
             return out;
         }
     }
@@ -65,6 +68,8 @@ public class ThreeDevicesTest {
             theyHadMine,iHadTheirs);
         to.keep(from.revision,from.name,from.text);                       // what arrived is kept as it arrived
         if(said.what!=Arriving.What.OLDER){to.text=said.text;to.revision=said.revision;}
+        if(said.what!=Arriving.What.OLDER&&history!=null)
+            for(String one:Behind.toKeep(history,Arriving.trace(to.text),Parcel.HISTORY_MOST))if(!to.behind.contains(one))to.behind.add(0,one);
         boolean took=said.what==Arriving.What.NEW||said.what==Arriving.What.NEWER;
         if(took)to.agreed.merge(from.name,from.revision,Math::max);
         if(answered&&took)from.agreed.merge(to.name,from.revision,Math::max);
@@ -107,6 +112,59 @@ public class ThreeDevicesTest {
         assertEquals(Arriving.What.MERGED,said.what);
         assertTrue(graphene.text.contains("second line")&&graphene.text.contains("third line"));
         assertEquals(pro.revision+1,graphene.revision);
+    }
+
+    // 2026-12-23: the owner typing in a paragraph on the PC, each save going to whichever device is told next.
+    private static final String BEFORE="Market\nBuy something for the soup: carrots and leeks.\nBack by noon.";
+    private static final String SAVE_ONE="Market\nThe stall by the bridge has the best veg carrots and leeks.\nBack by noon.";
+    private static final String SAVE_TWO="Market\nThe stall by the bridge has the best vegetables of all. carrots and leeks.\nBack by noon.";
+
+    @Test public void anEarlierSaveOfThePcPassedOnByTheProIsBehindTheLaterOneThePhoneTookFromThePc() {
+        Device[] all=agreedOn(BEFORE,12426,true);
+        Device pro=all[0], pc=all[1], graphene=all[2];
+        pc.writes(SAVE_ONE);
+        send(pc,pro,true);                                                // the Pro is told of this save
+        pc.writes(SAVE_TWO);
+        send(pc,graphene,true);                                           // and the phone of the next, never of the first
+        long had=graphene.revision;
+        Arriving.Decision said=send(pro,graphene,true);                   // the Pro passes on what it took
+        assertEquals("the paragraph twice, one of them half typed",Arriving.What.OLDER,said.what);
+        assertEquals(SAVE_TWO,graphene.text);
+        assertEquals("a revision nobody wrote",had,graphene.revision);
+    }
+
+    @Test public void theLaterSavePassedOnByThePhoneIsTakenByTheProWithNothingPutTogether() {
+        // The other way round: the Pro holds the earlier save and is handed the later one by a device that never held its own.
+        Device[] all=agreedOn(BEFORE,12426,true);
+        Device pro=all[0], pc=all[1], graphene=all[2];
+        pc.writes(SAVE_ONE);send(pc,pro,true);
+        pc.writes(SAVE_TWO);send(pc,graphene,true);
+        Arriving.Decision said=send(graphene,pro,true);
+        assertEquals(Arriving.What.NEWER,said.what);
+        assertEquals(SAVE_TWO,pro.text);
+        assertEquals(pc.revision,pro.revision);
+    }
+
+    @Test public void theSamePassingOnWithBuildsThatDoNotSayWhatTheyHeldIsTheFaultAsItWasSeen() {
+        // Pinned so the cause stays in view: with nothing said of where the two texts came from, both are kept.
+        Device[] all=agreedOn(BEFORE,12426,false);
+        Device pro=all[0], pc=all[1], graphene=all[2];
+        pc.writes(SAVE_ONE);send(pc,pro,true);
+        pc.writes(SAVE_TWO);send(pc,graphene,true);
+        Arriving.Decision said=send(pro,graphene,true);
+        assertEquals(Arriving.What.MERGED,said.what);
+        assertTrue(graphene.text.contains("veg carrots")&&graphene.text.contains("vegetables of all."));
+    }
+
+    @Test public void twoPeopleWritingInOneLineAreStillBothKept() {
+        // What is behind is only what a sender said its own note held: another person's writing in the same line is not.
+        Device[] all=agreedOn(BEFORE,12426,true);
+        Device pro=all[0], pc=all[1], graphene=all[2];
+        pc.writes(SAVE_TWO);send(pc,graphene,true);
+        pro.writes(BEFORE.replace("carrots and leeks.","carrots and beans."));
+        Arriving.Decision said=send(pro,graphene,true);
+        assertEquals(Arriving.What.MERGED,said.what);
+        assertTrue(graphene.text.contains("vegetables of all.")&&graphene.text.contains("carrots and beans."));
     }
 
     @Test public void aLineTheProDeletedStaysDeleted() {

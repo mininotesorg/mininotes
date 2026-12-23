@@ -1,5 +1,5 @@
 plugins { id 'java'; id 'application' }
-version = '0.4.073'
+version = '0.4.075'
 repositories { mavenCentral() }
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 application { mainClass = 'org.mininotes.android.Desktop' }
@@ -74,7 +74,9 @@ sourceSets {
 tasks.named('compileJava') { dependsOn 'sharedSources' }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 // The tests that open a window on a notebook of their own count what is in it: no welcome notes there (Desktop.welcomes).
-test { systemProperty 'sun.awt.fontconfig', file('fontconfig/fontconfig.properties').absolutePath; systemProperty 'mininotes.welcome', 'false'; systemProperty 'mininotes.camera', 'later'; systemProperty 'mininotes.pages', '50'; maxHeapSize = '256m'; testLogging { events 'failed'; exceptionFormat 'full' } }
+// 384m, not 256m: EnclosureTest's file at the ceiling (16 MB, held several times over while it is sealed and opened) ran out
+// of memory after the other 1,900 tests had run in the same Java, here and on CI, and passed alone every time (2026-12-23).
+test { systemProperty 'sun.awt.fontconfig', file('fontconfig/fontconfig.properties').absolutePath; systemProperty 'mininotes.welcome', 'false'; systemProperty 'mininotes.camera', 'later'; systemProperty 'mininotes.pages', '50'; maxHeapSize = '384m'; testLogging { events 'failed'; exceptionFormat 'full' } }
 tasks.register('transportProbe', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath

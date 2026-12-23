@@ -86,6 +86,9 @@ public class DesktopUiTest {
             java.awt.Color plain=pad.tree.getBackground(),paper=pad.page.getBackground();
             SwingUtilities.invokeAndWait(()->pad.paintHome(6));
             await(()->!pad.tree.getBackground().equals(plain));
+            // Each part is painted in its own turn: under load the tree had its colour before the list and the page had
+            // theirs, and the lines below read them a moment too early (the full suite, 2026-12-22; alone it passed).
+            await(()->pad.tree.getBackground().equals(pad.openList.getBackground())&&!paper.equals(pad.page.getBackground()));
             assertEquals("the side list as the tree",pad.tree.getBackground(),pad.openList.getBackground());
             assertNotEquals("a note with no colour of its own is in the app's",paper,pad.page.getBackground());
             SwingUtilities.invokeAndWait(()->{pad.title.setText("Colours");pad.page.setText("Plain, __underlined__ and plain again.");pad.page.setCaretPosition(0);});

@@ -45,9 +45,9 @@ final class DesktopUpdate {
         catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("The check was stopped.");}
         catch(IOException offline){throw new IOException("GitHub could not be reached. Check the connection and try again.");}
         if(said.statusCode()==404)throw new IOException("No version for Windows has been published on GitHub yet.");
-        if(said.statusCode()!=200)throw new IOException(Say.t("GitHub did not answer the check (HTTP {0}).",said.statusCode()));
+        if(said.statusCode()!=200)throw new IOException(Say.t("Try again in a few minutes. GitHub did not answer the check (HTTP {0}).",said.statusCode()));
         String version=Update.read(said.body().lines().findFirst().orElse(""));
-        if(version.isEmpty())throw new IOException("GitHub's answer was not a version.");
+        if(version.isEmpty())throw new IOException("Try again in a few minutes. GitHub's answer was not a version.");
         return version;
     }
 
@@ -180,7 +180,7 @@ final class DesktopUpdate {
     private static void download(String url,String version,Path to,IntConsumer percent) throws Exception {
         HttpResponse<String> sum=HTTP.send(HttpRequest.newBuilder(URI.create(url+".sha256")).timeout(Duration.ofSeconds(30)).GET().build(),HttpResponse.BodyHandlers.ofString());
         String expected=sum.statusCode()==200?Update.digest(sum.body()):"";
-        if(expected.isEmpty())throw new IOException("The release has no checksum for this version, so nothing was installed.");
+        if(expected.isEmpty())throw new IOException("Get this version from mininotes.org instead. The release has no checksum to check it against, so nothing was installed.");
         HttpResponse<InputStream> got=HTTP.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofMinutes(10)).GET().build(),HttpResponse.BodyHandlers.ofInputStream());
         if(got.statusCode()!=200)throw new IOException(Say.t("The release has no Windows build for {0} (HTTP {1}).",version,got.statusCode()));
         long size=got.headers().firstValueAsLong("content-length").orElse(-1);
@@ -193,7 +193,7 @@ final class DesktopUpdate {
                 int now=size>0?(int)(total*100/size):-1;if(now!=shown){shown=now;percent.accept(now);}
             }
         }
-        if(!Update.hex(sha.digest()).equals(expected)){Files.deleteIfExists(to);throw new IOException("The download does not match its checksum, so nothing was installed.");}
+        if(!Update.hex(sha.digest()).equals(expected)){Files.deleteIfExists(to);throw new IOException("Get this version from mininotes.org instead. The download did not match its checksum, so nothing was installed.");}
     }
 
     /** Every entry, kept inside the folder: a name that climbs out of it refuses the whole zip. */

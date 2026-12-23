@@ -13,9 +13,9 @@ Repo: https://github.com/mininotesorg/mininotes.git
 Binaries: https://github.com/mininotesorg/mininotes/releases/download/v%v/Mininotes-%v-fdroid.apk
 
 Builds:
-  - versionName: 0.4.073
-    versionCode: 4073
-    commit: v0.4.073  # replaced by the full commit of the tag once v0.4.073 is public
+  - versionName: 0.4.075
+    versionCode: 4075
+    commit: v0.4.075  # replaced by the full commit of the tag once v0.4.075 is public
     subdir: android/app
     gradle:
       - yes
@@ -26,5 +26,5 @@ AllowedAPKSigningKeys: f791c214d9ed9be9deec6f15bed025383522ddf9a821234a7390c81b6
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
-CurrentVersion: 0.4.073
-CurrentVersionCode: 4073
+CurrentVersion: 0.4.075
+CurrentVersionCode: 4075

@@ -3827,5 +3827,14 @@
  "Stop moving": "Stop moving",
  "Stop copying": "Stop copying",
  "In a folder kept in step on this PC": "In a folder kept in step on this PC",
- "in a folder kept in step on this phone": "in a folder kept in step on this phone"
+ "in a folder kept in step on this phone": "in a folder kept in step on this phone",
+ "Refused and deleted here. They could not be reached, so tell them yourself": "Refused and deleted here. They could not be reached, so tell them yourself",
+ "Get this version from mininotes.org instead. The download did not match its checksum, so nothing was installed.": "Get this version from mininotes.org instead. The download did not match its checksum, so nothing was installed.",
+ "Get this version from mininotes.org instead. The release has no checksum to check it against, so nothing was installed.": "Get this version from mininotes.org instead. The release has no checksum to check it against, so nothing was installed.",
+ "Try again in a few minutes. GitHub did not answer the check (HTTP {0}).": "Try again in a few minutes. GitHub did not answer the check (HTTP {0}).",
+ "Try again in a few minutes. GitHub's answer was not a version.": "Try again in a few minutes. GitHub's answer was not a version.",
+ "{0} bytes": "{0} bytes",
+ "1 byte": "1 byte",
+ "{0} KB": "{0} KB",
+ "{0} MB": "{0} MB"
 }

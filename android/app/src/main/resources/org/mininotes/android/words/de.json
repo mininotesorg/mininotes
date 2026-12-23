@@ -3827,5 +3827,14 @@
  "Stop moving": "Verschieben beenden",
  "Stop copying": "Kopieren beenden",
  "In a folder kept in step on this PC": "In einem Ordner, der mit diesem PC synchron gehalten wird",
- "in a folder kept in step on this phone": "in einem Ordner, der mit diesem Telefon synchron gehalten wird"
+ "in a folder kept in step on this phone": "in einem Ordner, der mit diesem Telefon synchron gehalten wird",
+ "Refused and deleted here. They could not be reached, so tell them yourself": "Abgelehnt und hier gelöscht. Sie waren nicht erreichbar, sag es ihnen also selbst",
+ "Get this version from mininotes.org instead. The download did not match its checksum, so nothing was installed.": "Hol dir diese Version stattdessen von mininotes.org. Der Download stimmte nicht mit seiner Prüfsumme überein, daher wurde nichts installiert.",
+ "Get this version from mininotes.org instead. The release has no checksum to check it against, so nothing was installed.": "Hol dir diese Version stattdessen von mininotes.org. Die Veröffentlichung hat keine Prüfsumme zum Prüfen, daher wurde nichts installiert.",
+ "Try again in a few minutes. GitHub did not answer the check (HTTP {0}).": "Versuche es in ein paar Minuten erneut. GitHub hat auf die Prüfung nicht geantwortet (HTTP {0}).",
+ "Try again in a few minutes. GitHub's answer was not a version.": "Versuche es in ein paar Minuten erneut. Die Antwort von GitHub war keine Version.",
+ "{0} bytes": "{0} Bytes",
+ "1 byte": "1 Byte",
+ "{0} KB": "{0} KB",
+ "{0} MB": "{0} MB"
 }

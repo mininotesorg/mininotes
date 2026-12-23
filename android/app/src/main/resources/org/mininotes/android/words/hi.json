@@ -3827,5 +3827,14 @@
  "Stop moving": "ले जाना रोकें",
  "Stop copying": "कॉपी करना रोकें",
  "In a folder kept in step on this PC": "इस PC के सिंक में रखे फ़ोल्डर के अंदर",
- "in a folder kept in step on this phone": "इस फ़ोन के सिंक में रखे फ़ोल्डर के अंदर"
+ "in a folder kept in step on this phone": "इस फ़ोन के सिंक में रखे फ़ोल्डर के अंदर",
+ "Refused and deleted here. They could not be reached, so tell them yourself": "मना किया गया और यहाँ से हटा दिया गया। उन तक पहुँचा नहीं जा सका, इसलिए उन्हें ख़ुद बता दें",
+ "Get this version from mininotes.org instead. The download did not match its checksum, so nothing was installed.": "यह संस्करण mininotes.org से लें। डाउनलोड अपने चेकसम से मेल नहीं खाया, इसलिए कुछ इंस्टॉल नहीं हुआ।",
+ "Get this version from mininotes.org instead. The release has no checksum to check it against, so nothing was installed.": "यह संस्करण mininotes.org से लें। रिलीज़ में जाँचने के लिए चेकसम नहीं है, इसलिए कुछ इंस्टॉल नहीं हुआ।",
+ "Try again in a few minutes. GitHub did not answer the check (HTTP {0}).": "कुछ मिनट बाद फिर कोशिश करें। GitHub ने जाँच का जवाब नहीं दिया (HTTP {0})।",
+ "Try again in a few minutes. GitHub's answer was not a version.": "कुछ मिनट बाद फिर कोशिश करें। GitHub का जवाब कोई संस्करण नहीं था।",
+ "{0} bytes": "{0} बाइट",
+ "1 byte": "1 बाइट",
+ "{0} KB": "{0} KB",
+ "{0} MB": "{0} MB"
 }

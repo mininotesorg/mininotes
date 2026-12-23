@@ -614,7 +614,7 @@ final class PrivateScreen {
         later.removeCallbacks(again);if(left>0)later.postDelayed(again,2000);
     }
     private final Runnable again=this::tick;
-    private static String size(long bytes){return bytes<1024?bytes+" bytes":bytes<1024*1024?(bytes/1024)+" KB":String.format(java.util.Locale.ROOT,"%.1f MB",bytes/1048576.0);}
+    private static String size(long bytes){return bytes<1024?Say.t("{0} bytes",String.valueOf(bytes)):bytes<1024*1024?Say.t("{0} KB",String.valueOf(bytes/1024)):Say.t("{0} MB",String.format(java.util.Locale.ROOT,"%.1f",bytes/1048576.0));}
 
     private void write() {
         if(shown==null)return;

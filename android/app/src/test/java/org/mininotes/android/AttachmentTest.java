@@ -110,4 +110,17 @@ public class AttachmentTest {
         // What it gives is a name a file can be kept under as it is.
         assertEquals(long_,Attachment.named(long_));
     }
+
+    /** The owner's rule: every word on a screen in the language chosen. The units were left in English until 2026-12-23. */
+    @Test public void aSizeIsSaidInTheLanguageChosen() {
+        try {
+            Say.use("fr");
+            assertEquals("1 octet",Attachment.size(1));
+            assertEquals("512 octets",Attachment.size(512));
+            assertEquals("2 Ko",Attachment.size(2048));
+            assertEquals("1.5 Mo",Attachment.size(1024*1024*3/2));
+            assertEquals("16 Mo",Attachment.size(16L*1024*1024));
+        } finally {Say.use("en");}
+        assertEquals("2 KB",Attachment.size(2048));
+    }
 }

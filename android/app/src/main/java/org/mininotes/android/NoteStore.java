@@ -3186,29 +3186,49 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
      * was written on top of what it has - see {@link Parcel.Sent#history}.
      */
     List<String> history(String note) {
-        List<String> out=new ArrayList<>();
         Note now=get(note);
-        if(now!=null)out.add(Arriving.trace(now.body));
+        List<String> kept=new ArrayList<>(), told=new ArrayList<>();
+        // Only as many as could be said: tracing a text reads all of it, and a note may keep a hundred long ones.
         try(Cursor c=getReadableDatabase().query("versions",new String[]{"body"},"note=?",new String[]{note},
-                null,null,"at DESC",String.valueOf(VERSIONS_KEPT))) {
-            while(c.moveToNext()&&out.size()<Parcel.HISTORY_MOST) {
-                String one=Arriving.trace(c.getString(0));
-                if(!out.contains(one))out.add(one);
-            }
+                null,null,"at DESC",String.valueOf(Parcel.HISTORY_MOST))) {
+            while(c.moveToNext())kept.add(Arriving.trace(c.getString(0)));
         }
-        return out;
+        try(Cursor c=getReadableDatabase().query("behind",new String[]{"trace"},"note=?",new String[]{note},
+                null,null,"at DESC",String.valueOf(Parcel.HISTORY_MOST))) {
+            while(c.moveToNext())told.add(c.getString(0));
+        }
+        return Behind.history(now==null?null:Arriving.trace(now.body),kept,told,Parcel.HISTORY_MOST);
     }
+
+    /**
+     * What a sender said its note held before the text just taken from it, remembered as behind what is here (see
+     * {@link Behind}). The newest {@link #BEHIND_KEPT} of a note stay.
+     */
+    private void behind(SQLiteDatabase db,String note,List<String> history,String nowSays) {
+        long at=System.currentTimeMillis();
+        // One a sender names again keeps the time it was first heard: where it stands among the others does not move.
+        for(String trace:Behind.toKeep(history,Arriving.trace(nowSays),Parcel.HISTORY_MOST))
+            db.execSQL("INSERT OR IGNORE INTO behind(note,trace,at) VALUES(?,?,?)",new Object[]{note,trace,at});
+        db.execSQL("DELETE FROM behind WHERE note=? AND trace NOT IN (SELECT trace FROM behind WHERE note=? ORDER BY at DESC LIMIT ?)",
+            new Object[]{note,note,BEHIND_KEPT});
+    }
+    static final int BEHIND_KEPT=200;
 
     /**
      * Every text this note has said or been sent here, by {@link Arriving#trace}, leaving out what it says now.
      * Each was weighed when it came, and is in the note or kept under Versions: the same words arriving again from
-     * somebody else are behind what is here.
+     * somebody else are behind what is here. And every text a sender said its note held before one taken from it
+     * (see {@link Behind}): this device never held those, and they are behind what is here all the same.
      */
     private java.util.Set<String> heldHere(String note) {
         java.util.Set<String> out=new java.util.HashSet<>();
         try(Cursor c=getReadableDatabase().query("versions",new String[]{"body"},"note=?",new String[]{note},
                 null,null,null)) {
             while(c.moveToNext())out.add(Arriving.trace(c.getString(0)));
+        }
+        try(Cursor c=getReadableDatabase().query("behind",new String[]{"trace"},"note=?",new String[]{note},
+                null,null,null)) {
+            while(c.moveToNext())out.add(c.getString(0));
         }
         return out;
     }
@@ -3409,6 +3429,8 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
                 // What is new here is theirs; what was here keeps whoever wrote it (see Writers).
                 now.by=writerOf(from);
                 save(db,now);
+                // What they say their note held before it is behind what is here now, taken or put together.
+                if(history!=null)behind(db,id,history,now.body);
                 // New on Home from another person: kept, shown in Shared with me, and shown nowhere until it is accepted
                 // (decisions 109 and 122). One from this owner's own device stays on Home and is not asked about.
                 if(here==null)shownAsShared(db,"notes",id,from,book);
@@ -4181,7 +4203,7 @@ final class NoteStore extends SQLiteOpenHelper implements Home.Shelf {
                 db.insertWithOnConflict("incoming",null,gone,SQLiteDatabase.CONFLICT_REPLACE);
             } else {
                 burn(db,kind,target);
-                for(String one:notes){db.delete("versions","note=?",new String[]{one});db.delete("writers","note=?",new String[]{one});}
+                for(String one:notes){db.delete("versions","note=?",new String[]{one});db.delete("writers","note=?",new String[]{one});db.delete("behind","note=?",new String[]{one});}
             }
             db.setTransactionSuccessful();
         } finally {db.endTransaction();}
